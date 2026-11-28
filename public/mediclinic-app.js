@@ -5822,26 +5822,28 @@
       return;
     }
 
-    strip.setAttribute("aria-label", "Your queue number " + current + ". Nearby queue numbers shown for context.");
+    const start = Math.max(1, current - 3);
+    const end = start + 6;
+
+    strip.setAttribute(
+      "aria-label",
+      "Your queue number " + current + ". Nearby queue numbers shown for context."
+    );
     strip.replaceChildren();
 
-    for (let offset = -3; offset <= 3; offset += 1) {
-      const value = current + offset;
-      const isCurrent = offset === 0;
-      const isValid = value >= 1;
+    for (let value = start; value <= end; value += 1) {
+      const isCurrent = value === current;
       const size = isCurrent
         ? "h-14 w-14 sm:h-16 sm:w-16 text-lg sm:text-xl font-bold"
         : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
       const tone = isCurrent
         ? "border-brand bg-brand text-white shadow-md"
-        : isValid
-          ? "border-line bg-white text-slate2"
-          : "border-line/70 bg-snow text-mute/60";
+        : "border-line bg-white text-slate2";
 
       const circle = el(
         "span",
         "inline-flex shrink-0 items-center justify-center rounded-full border-2 " + size + " " + tone,
-        isValid ? String(value) : "·"
+        String(value)
       );
       circle.setAttribute("aria-hidden", "true");
       if (isCurrent) circle.dataset.queueNumber = String(current);
