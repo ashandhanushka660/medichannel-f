@@ -13,26 +13,6 @@ export default function Navbar() {
           <Link href="/doctors">Find Doctors</Link>
           <Link href="/mediclinic-system.html#notices">Notices</Link>
           <Link href="/appointments">Appointments</Link>
-          <Link
-            href="/notices"
-            aria-label="Notices"
-            className="inline-flex items-center gap-1.5 hover:text-blue-700"
-          >
-            <svg
-              aria-hidden="true"
-              className="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
-              <path d="M10 21h4" />
-            </svg>
-            Notices
-          </Link>
           <Link href="/login">Login</Link>
           <Link
             href="/register"

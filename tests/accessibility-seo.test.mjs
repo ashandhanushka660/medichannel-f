@@ -22,11 +22,10 @@ test("skip link and route announcer are present", () => {
   assert.match(APP, /event\.target\.closest && event\.target\.closest\("\[data-skip-link\]"\)/);
 });
 
-test("notification disclosure state is exposed and maintained", () => {
-  assert.equal((HTML.match(/aria-expanded="false"/g) || []).length, 8);
-  assert.equal((HTML.match(/aria-haspopup="true"/g) || []).length, 8);
-  assert.match(APP, /function closeNotificationPopovers\(\)/);
-  assert.match(APP, /bellBtn\.setAttribute\("aria-expanded", String\(!popover\.hidden\)\)/);
+test("notification bell disclosure UI is removed from the system", () => {
+  assert.doesNotMatch(HTML, /data-notification-bell/);
+  assert.doesNotMatch(HTML, /data-notification-wrapper/);
+  assert.doesNotMatch(HTML, /data-notification-popover/);
 });
 
 test("native dialogs are opened through a focus-restoring helper", () => {

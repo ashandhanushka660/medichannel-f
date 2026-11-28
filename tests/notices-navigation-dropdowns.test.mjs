@@ -86,18 +86,10 @@ test("all search and filter dropdowns remain closed on initial page load", () =>
   assert.match(APP, /let searchSelectPanel = null;/);
   assert.match(APP, /panel\.hidden = true;/);
 
-  // Notification popovers are hidden on initial load
-  const popoverMatches = [...HTML.matchAll(/data-notification-popover\b[^>]*>/g)];
-  assert.ok(popoverMatches.length >= 8, "expected notification popovers");
-  for (const match of popoverMatches) {
-    assert.match(match[0], /\bhidden\b/, "notification popovers must be hidden initially");
-  }
-
-  // Notification bells start collapsed
-  const bellMatches = [...HTML.matchAll(/data-notification-bell\b[^>]*>/g)];
-  for (const match of bellMatches) {
-    assert.match(match[0], /aria-expanded="false"/, "bells must start with aria-expanded='false'");
-  }
+  // Notification bell/popover UI removed from the system
+  assert.doesNotMatch(HTML, /data-notification-popover\b/);
+  assert.doesNotMatch(HTML, /data-notification-bell\b/);
+  assert.doesNotMatch(HTML, /data-notification-wrapper\b/);
 });
 
 test("searchable dropdown opens only after deliberate pointer or key interaction", () => {

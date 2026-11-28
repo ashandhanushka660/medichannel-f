@@ -125,7 +125,7 @@ test("20. Full session becomes unavailable after final booking", () => {
 test("21. Login and Register remain visible during backend wake-up", () => {
   assert.match(HTML_SOURCE, /data-view="login"/);
   assert.match(HTML_SOURCE, /data-view="register"/);
-  assert.match(HTML_SOURCE, /id="backend-wake-status"/);
+  assert.doesNotMatch(HTML_SOURCE, /id="backend-wake-status"/);
 });
 
 test("22. Batch 5 dropdown behavior remains intact", () => {

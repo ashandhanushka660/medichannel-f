@@ -8988,7 +8988,7 @@
         empty.hidden = false;
         empty.textContent = error.status === 404
           ? "The summary appears here after the doctor completes the consultation."
-          : (error.message || "Something went wrong. Please try again.");
+          : (error.message || "Could not load the consultation summary. Please try again.");
       }
       updateDoctorConsultSummaryBox(null);
       updateConsultSummaryLine(false);

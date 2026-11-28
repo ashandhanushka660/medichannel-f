@@ -59,13 +59,8 @@ test("2. Register is not hidden by the blocking overlay", () => {
 });
 
 test("3. Backend wake-up is silent during retries and does not show starting text", () => {
-  // Non-blocking status element exists for actionable errors only
-  assert.match(
-    HTML,
-    /<div id="backend-wake-status"[^>]*role="status"[^>]*aria-live="polite"/
-  );
-  assert.match(HTML, /data-wake-message/);
-  assert.match(HTML, /data-wake-retry/);
+  // Right-corner wake status element removed; wake retries are silent
+  assert.doesNotMatch(HTML, /id="backend-wake-status"/);
 
   // No "Backend is starting..." or "Starting backend..." text anywhere in the app
   assert.doesNotMatch(APP, /Backend is starting/);
