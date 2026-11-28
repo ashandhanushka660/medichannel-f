@@ -41,6 +41,6 @@ test("patient queue card also shows the live slot and finish time", () => {
 test("delay and cancellation notifications refresh the patient view", () => {
   assert.match(APP, /function handleIncomingNotification\(notification\)/);
   assert.match(APP, /showNotificationToast\(notification\)/);
-  assert.match(APP, /void loadAppointments\(\);/);
+  assert.match(APP, /void loadAppointments\(\{\s*silent:\s*true\s*\}\);/);
   assert.match(APP, /void refreshPatientQueue\(\);/);
 });

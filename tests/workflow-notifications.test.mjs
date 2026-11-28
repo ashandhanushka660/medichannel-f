@@ -55,7 +55,7 @@ test("3. relevant dashboard state refreshes on incoming notification", () => {
   assert.match(handler, /loadDoctorQueue\(state\.doctor\.sessionId,\s*\{\s*silent:\s*true\s*\}\)/);
   assert.match(handler, /MC\.doctorSessions\(\)/);
   assert.match(handler, /else if \(S\.role === "CUSTOMER"\)/);
-  assert.match(handler, /loadAppointments\(\)/);
+  assert.match(handler, /loadAppointments\(\{\s*silent:\s*true\s*\}\)/);
   assert.match(handler, /refreshPatientQueue\(\)/);
 });
 

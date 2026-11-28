@@ -648,6 +648,7 @@
       refreshActive: false,
       refreshHistory: false,
       page: null,
+      silent: false,
     },
     appointments: [],
     appointmentsLoaded: false,
@@ -2270,7 +2271,7 @@
       void loadAppointments();
       if (!state.patientPollTimer) {
         state.patientPollTimer = setInterval(() => {
-          if (activeView === "appointments") void loadAppointments();
+          if (activeView === "appointments") void loadAppointments({ silent: true });
         }, 5000);
       }
     } else if (id === "profile") {
@@ -3259,9 +3260,10 @@
         scheduleAppointmentsReload({
           refreshActive: true,
           refreshHistory: affectsHistory,
+          silent: true,
         });
       } else {
-        void loadAppointments();
+        void loadAppointments({ silent: true });
       }
       void refreshPatientQueue();
     } else if (S.role === "MANAGER") {
@@ -3303,6 +3305,7 @@
             scheduleAppointmentsReload({
               refreshActive: true,
               refreshHistory: affectsHistory,
+              silent: true,
             });
             void refreshPatientQueue();
           } else if (S && S.role === "MANAGER") {
@@ -5318,10 +5321,14 @@
 
   function scheduleAppointmentsReload(options = {}) {
     const reloadState = state.appointmentsReload;
+    const wasPending = reloadState.pending || Boolean(reloadState.timer);
     reloadState.refreshActive =
       reloadState.refreshActive || options.refreshActive !== false;
     reloadState.refreshHistory =
       reloadState.refreshHistory || options.refreshHistory !== false;
+    reloadState.silent = wasPending
+      ? reloadState.silent && options.silent === true
+      : options.silent === true;
     if (Number.isInteger(options.page) && options.page >= 0) {
       reloadState.page = options.page;
     }
@@ -5335,6 +5342,7 @@
       const nextOptions = {
         refreshActive: reloadState.refreshActive,
         refreshHistory: reloadState.refreshHistory,
+        silent: reloadState.silent === true,
       };
       if (Number.isInteger(reloadState.page) && reloadState.page >= 0) {
         nextOptions.page = reloadState.page;
@@ -5342,6 +5350,7 @@
       reloadState.refreshActive = false;
       reloadState.refreshHistory = false;
       reloadState.page = null;
+      reloadState.silent = false;
       void loadAppointments(nextOptions);
     }, 150);
   }
@@ -5382,6 +5391,9 @@
         : (state.appointmentHistoryPage && state.appointmentHistoryPage.page) || 0;
 
     if (reloadState.inFlight) {
+      reloadState.silent = reloadState.pending
+        ? reloadState.silent && options.silent === true
+        : options.silent === true;
       reloadState.pending = true;
       reloadState.refreshActive = reloadState.refreshActive || refreshActive;
       reloadState.refreshHistory = reloadState.refreshHistory || refreshHistory;
@@ -5398,7 +5410,7 @@
     const requestedSize =
       (state.appointmentHistoryPage && state.appointmentHistoryPage.size) || 25;
 
-    if (status) {
+    if (status && (!options.silent || !state.appointmentsLoaded)) {
       status.hidden = false;
       status.classList.remove("hidden", "text-bad");
       setLoadingStatus(status, "Appointments are loading…");
@@ -5512,6 +5524,7 @@
         const nextOptions = {
           refreshActive: reloadState.refreshActive,
           refreshHistory: reloadState.refreshHistory,
+          silent: reloadState.silent === true,
         };
         if (Number.isInteger(reloadState.page) && reloadState.page >= 0) {
           nextOptions.page = reloadState.page;
@@ -5520,6 +5533,7 @@
         reloadState.refreshActive = false;
         reloadState.refreshHistory = false;
         reloadState.page = null;
+        reloadState.silent = false;
         void loadAppointments(nextOptions);
       }
     }
