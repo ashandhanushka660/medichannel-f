@@ -1,7 +1,15 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import Workspace from "@/components/common/workspace";
+import Pagination from "@/components/common/pagination";
+import PaymentDialog from "@/components/common/payment-dialog";
+import {
+  DataStatus,
+  LoadingIndicator,
+  Spinner,
+} from "@/components/common/loading-indicator";
 import { apiRequest } from "@/lib/api";
 
 type Session = {
@@ -34,6 +42,8 @@ type Appointment = {
   roomNumber: string | null;
 };
 
+const APPOINTMENT_PAGE_SIZE = 25;
+
 function canCancel(appointment: Appointment) {
   if (!appointment.sessionDate) return false;
   const start = new Date(
@@ -60,6 +70,7 @@ function isClinicBreakNow() {
 }
 
 export default function AppointmentsPage() {
+  const router = useRouter();
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -70,6 +81,9 @@ export default function AppointmentsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [appointmentPage, setAppointmentPage] = useState(0);
+  const [paymentAppointment, setPaymentAppointment] = useState<Appointment | null>(null);
+  const [joiningId, setJoiningId] = useState<string | null>(null);
 
   const fetchAppData = useCallback(
     (signal?: AbortSignal) =>
@@ -85,6 +99,7 @@ export default function AppointmentsPage() {
     try {
       const [appointmentRows, sessionRows] = await fetchAppData();
       setAppointments(appointmentRows);
+      setAppointmentPage(0);
       setSessions(sessionRows);
       setToday(new Date().toISOString().slice(0, 10));
     } catch (cause) {
@@ -102,6 +117,7 @@ export default function AppointmentsPage() {
       .then(([appointmentRows, sessionRows]) => {
         if (!active) return;
         setAppointments(appointmentRows);
+        setAppointmentPage(0);
         setSessions(sessionRows);
         setToday(new Date().toISOString().slice(0, 10));
       })
@@ -135,6 +151,17 @@ export default function AppointmentsPage() {
   const pendingPaymentCount = appointments.filter(
     (appointment) => appointment.paymentStatus === "PENDING"
   ).length;
+  const appointmentTotalPages = Math.ceil(
+    appointments.length / APPOINTMENT_PAGE_SIZE
+  );
+  const currentAppointmentPage = Math.min(
+    appointmentPage,
+    Math.max(appointmentTotalPages - 1, 0)
+  );
+  const visibleAppointments = appointments.slice(
+    currentAppointmentPage * APPOINTMENT_PAGE_SIZE,
+    (currentAppointmentPage + 1) * APPOINTMENT_PAGE_SIZE
+  );
 
   async function bookAppointment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -176,18 +203,25 @@ export default function AppointmentsPage() {
     }
   }
 
-  async function payAppointment(appointmentId: string) {
+  async function openConsultation(appointment: Appointment) {
     setError("");
     setMessage("");
+    setJoiningId(appointment.appointmentId);
     try {
-      await apiRequest(`appointments/${appointmentId}/payments`, {
-        method: "POST",
-        body: JSON.stringify({ method: "CARD" }),
-      });
-      setMessage("Payment recorded.");
-      await loadData();
+      // Records the join (audit + notification) before opening the room.
+      await apiRequest(
+        `appointments/${appointment.appointmentId}/consultation/join`,
+        { method: "POST" }
+      );
+      router.push(
+        `/mediclinic-system.html#consult-${appointment.appointmentId}`
+      );
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Unable to record payment.");
+      setError(
+        cause instanceof Error ? cause.message : "Unable to open consultation."
+      );
+    } finally {
+      setJoiningId(null);
     }
   }
 
@@ -198,8 +232,15 @@ export default function AppointmentsPage() {
     setError("");
     setMessage("");
     try {
+      const reason =
+        action === "cancel"
+          ? window.prompt("Reason for cancellation", "Cancelled by patient")
+          : null;
+      if (action === "cancel" && reason === null) return;
+
       await apiRequest<Appointment>(`appointments/${appointmentId}/${action}`, {
         method: "PATCH",
+        body: reason === null ? undefined : JSON.stringify({ reason }),
       });
       setMessage(action === "cancel" ? "Appointment cancelled." : "Check-in completed.");
       await loadData();
@@ -272,22 +313,42 @@ export default function AppointmentsPage() {
             />
           </label>
           <button className="primary-button sm:w-fit" disabled={saving || !sessionId || !period || isClinicBreakNow()}>
-            {saving ? "Booking..." : "Book appointment"}
+            {saving ? (
+              <>
+                <Spinner small /> Booking...
+              </>
+            ) : (
+              "Book appointment"
+            )}
           </button>
         </form>
-        {!loading && availableSessions.length === 0 && (
-          <p className="mt-3 text-sm text-slate-500">No future sessions with availability were returned by the backend.</p>
+        {!loading && !error && (
+          <DataStatus
+            count={availableSessions.length}
+            noun="available sessions"
+            className="mt-3 text-sm text-slate-500"
+            emptyMessage="No future sessions with availability were returned by the backend."
+          />
         )}
       </section>
 
       <section className="mt-6">
         <h2 className="mb-3 text-lg font-bold">Appointment History</h2>
-        {loading && <p role="status" className="muted">Loading appointments...</p>}
-        {!loading && !error && appointments.length === 0 && (
-          <p className="card text-slate-500">No appointments were returned for your account.</p>
+        {loading && (
+          <p className="muted">
+            <LoadingIndicator label="Loading appointments..." />
+          </p>
+        )}
+        {!loading && !error && (
+          <DataStatus
+            count={appointments.length}
+            noun={appointments.length === 1 ? "appointment" : "appointments"}
+            className="card text-slate-500"
+            emptyMessage="No appointments were returned for your account."
+          />
         )}
         <div className="grid gap-4">
-          {appointments.map((appointment) => (
+          {visibleAppointments.map((appointment) => (
             <article className="card" key={appointment.appointmentId}>
               <div className="flex flex-wrap justify-between gap-3">
                 <div>
@@ -308,7 +369,10 @@ export default function AppointmentsPage() {
               <div className="mt-4 flex flex-wrap gap-3">
                 {appointment.paymentStatus === "PENDING" &&
                   ["BOOKED", "ARRIVED"].includes(appointment.status) && (
-                    <button className="secondary-button" onClick={() => void payAppointment(appointment.appointmentId)}>
+                    <button
+                      className="secondary-button"
+                      onClick={() => setPaymentAppointment(appointment)}
+                    >
                       Pay now
                     </button>
                   )}
@@ -328,20 +392,34 @@ export default function AppointmentsPage() {
                   )}
                 {(appointment.status === "IN_CONSULTATION" ||
                   appointment.status === "COMPLETED") && (
-                  <a
-                    className="text-sm font-semibold text-blue-700 underline"
-                    href={`/mediclinic-system.html#consult-${appointment.appointmentId}`}
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-blue-700 underline disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => void openConsultation(appointment)}
+                    disabled={joiningId === appointment.appointmentId}
                   >
-                    {appointment.consultationType === "ONLINE" &&
-                    appointment.status === "IN_CONSULTATION"
-                      ? "Join online consultation"
-                      : "Open consultation"}
-                  </a>
+                    {joiningId === appointment.appointmentId ? (
+                      <>
+                        <Spinner small /> Opening consultation...
+                      </>
+                    ) : appointment.consultationType === "ONLINE" &&
+                          appointment.status === "IN_CONSULTATION"
+                        ? "Join online consultation"
+                        : "Open consultation"}
+                  </button>
                 )}
               </div>
             </article>
           ))}
         </div>
+        <Pagination
+          page={currentAppointmentPage}
+          pageSize={APPOINTMENT_PAGE_SIZE}
+          totalElements={appointments.length}
+          totalPages={appointmentTotalPages}
+          onPageChange={setAppointmentPage}
+          label="appointments"
+        />
         <p className="mt-4 text-sm text-slate-500">
           Follow your live queue number, now-serving update and notifications in the{" "}
           <a className="font-semibold text-blue-700 underline" href="/mediclinic-system.html#appointments">
@@ -350,6 +428,18 @@ export default function AppointmentsPage() {
           .
         </p>
       </section>
+
+      {paymentAppointment && (
+        <PaymentDialog
+          key={paymentAppointment.appointmentId}
+          appointment={paymentAppointment}
+          onClose={() => setPaymentAppointment(null)}
+          onPaid={() => {
+            setMessage("Payment recorded.");
+            void loadData();
+          }}
+        />
+      )}
 
       {message && <p role="status" className="mt-4 text-sm text-green-700">{message}</p>}
       {error && <p role="alert" className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-700">{error}</p>}

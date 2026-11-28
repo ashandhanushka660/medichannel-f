@@ -287,8 +287,8 @@
       return request("notifications/read-all", { method: "PATCH" });
     },
 
-    auditLogs() {
-      return request("audit-logs");
+    auditLogs(filters) {
+      return request("audit-logs" + query(filters));
     },
 
     // Reports ---------------------------------------------------------
@@ -303,8 +303,16 @@
       return request("notices");
     },
 
+    pagedNotices(filters) {
+      return request("notices/paged" + query(filters));
+    },
+
     managerNotices() {
       return request("notices/manage");
+    },
+
+    pagedManagerNotices(filters) {
+      return request("notices/manage/paged" + query(filters));
     },
 
     createNotice(payload) {
@@ -344,6 +352,10 @@
     // Feedback moderation ---------------------------------------------
     managerReviews(status) {
       return request("reviews/manage" + query({ status }));
+    },
+
+    pagedManagerReviews(filters) {
+      return request("reviews/manage/paged" + query(filters));
     },
 
     approveReview(reviewId) {
@@ -523,6 +535,15 @@
       );
     },
 
+    joinConsultation(appointmentId) {
+      return request(
+        "appointments/" +
+          encodeURIComponent(appointmentId) +
+          "/consultation/join",
+        { method: "POST", body: {} }
+      );
+    },
+
     summary(appointmentId) {
       return request(
         "appointments/" + encodeURIComponent(appointmentId) + "/summary"
@@ -538,6 +559,10 @@
 
     myReviews() {
       return request("reviews/me");
+    },
+
+    pagedMyReviews(filters) {
+      return request("reviews/me/paged" + query(filters));
     },
 
     doctorReviews(doctorId) {

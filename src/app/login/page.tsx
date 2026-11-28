@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PublicLayout from "@/components/common/public-layout";
+import { Spinner } from "@/components/common/loading-indicator";
 
 type LoginResponse = {
   user: {
@@ -17,11 +18,14 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading) return;
     setError("");
+    setStatus("Contacting the authentication service...");
     setLoading(true);
 
     try {
@@ -54,6 +58,7 @@ export default function LoginPage() {
       router.push(destinations[result.user.role]);
       router.refresh();
     } catch (err) {
+      setStatus("");
       setError(err instanceof Error ? err.message : "Login failed.");
     } finally {
       setLoading(false);
@@ -91,6 +96,12 @@ export default function LoginPage() {
             />
           </label>
 
+          {status && (
+            <p role="status" className="flex items-center gap-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">
+              {loading && <Spinner small />}
+              {status}
+            </p>
+          )}
           {error && (
             <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
               {error}
@@ -98,7 +109,13 @@ export default function LoginPage() {
           )}
 
           <button className="primary-button w-full" disabled={loading}>
-            {loading ? "Logging in..." : "Login"}
+            {loading ? (
+              <>
+                <Spinner small /> Please wait...
+              </>
+            ) : (
+              "Login"
+            )}
           </button>
         </form>
 

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Pagination from "@/components/common/pagination";
+import { DataStatus, LoadingIndicator } from "@/components/common/loading-indicator";
 import { apiRequest } from "@/lib/api";
 type DoctorResponse = {
   doctorId: string;
@@ -23,9 +25,12 @@ type Doctor = {
   available: boolean;
 };
 
+const PAGE_SIZE = 25;
+
 export default function DoctorSearch() {
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -35,6 +40,7 @@ export default function DoctorSearch() {
     apiRequest<DoctorResponse[]>("doctors", { signal: controller.signal })
       .then((rows) => {
         if (controller.signal.aborted) return;
+        setPage(0);
         setDoctors(
           rows.map((doctor) => ({
             id: doctor.doctorId,
@@ -63,6 +69,12 @@ export default function DoctorSearch() {
       .toLowerCase()
       .includes(search.toLowerCase())
   );
+  const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(totalPages - 1, 0));
+  const visibleDoctors = filtered.slice(
+    currentPage * PAGE_SIZE,
+    (currentPage + 1) * PAGE_SIZE
+  );
 
   return (
     <div>
@@ -70,18 +82,30 @@ export default function DoctorSearch() {
         className="field mb-6"
         placeholder="Search doctor or specialisation..."
         value={search}
-        onChange={(event) => setSearch(event.target.value)}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setPage(0);
+        }}
       />
 
-      {loading && <p className="muted">Loading doctors...</p>}
+      {loading && (
+        <p className="muted">
+          <LoadingIndicator label="Loading doctors..." />
+        </p>
+      )}
       {error && <p className="rounded-lg bg-red-50 p-4 text-red-700">{error}</p>}
 
-      {!loading && !error && filtered.length === 0 && (
-        <p className="card text-slate-500">No doctors found.</p>
+      {!loading && !error && (
+        <DataStatus
+          count={filtered.length}
+          noun={filtered.length === 1 ? "doctor" : "doctors"}
+          className="card text-slate-500"
+          emptyMessage="No doctors found."
+        />
       )}
 
       <div className="grid gap-5 md:grid-cols-2">
-        {filtered.map((doctor) => (
+        {visibleDoctors.map((doctor) => (
           <article className="card" key={doctor.id}>
             <h2 className="text-lg font-bold">{doctor.fullName}</h2>
             <p className="mt-1 text-sm text-blue-700">
@@ -104,6 +128,17 @@ export default function DoctorSearch() {
           </article>
         ))}
       </div>
+
+      {!loading && !error && (
+        <Pagination
+          page={currentPage}
+          pageSize={PAGE_SIZE}
+          totalElements={filtered.length}
+          totalPages={totalPages}
+          onPageChange={setPage}
+          label="doctors"
+        />
+      )}
     </div>
   );
 }

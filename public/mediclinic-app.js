@@ -594,6 +594,7 @@
   let S = null;
   let flash = "";
   let wakePromise = null;
+  let backendReadyAnnounced = false;
   let bootTimer = null;
   let activeView = null;
   let routeAnnounced = false;
@@ -607,6 +608,7 @@
     sessionsLoaded: false,
     sessionsLoading: false,
     sessions: [],
+    sessionsPage: 0,
     sessionQueues: {},
     sessionWeeks: [],
     sessionQueuePoll: null,
@@ -621,18 +623,24 @@
         availability: "",
         consultationType: "",
       },
+      page: 0,
     },
     selectedSession: null,
     bookingDate: "",
     booking: null,
     appointments: [],
     appointmentsLoaded: false,
+    appointmentsPage: 0,
     profile: null,
     myReviews: [],
     submittedFeedbackIds: new Set(),
     pendingIntent: null,
     publicNoticesLoaded: false,
     publicNotices: [],
+    noticesNavItems: [],
+    publicNoticesPage: 0,
+    publicNoticesTotalPages: 1,
+    audit: { page: 0, totalPages: 1 },
     managerNotices: [],
     doctor: {
       sessions: [],
@@ -640,6 +648,7 @@
       sessionId: null,
       queue: null,
       selected: null,
+      page: 0,
       summary: null,
       profile: null,
       identityLoading: false,
@@ -665,6 +674,8 @@
     manager: {
       reception: [],
       receptionLoaded: false,
+      receptionPage: 0,
+      reviewsPage: 0,
     },
   };
 
@@ -1036,6 +1047,45 @@
     return node;
   }
 
+  // Turning circular wheel used by every loading message. Text alone is not
+  // enough: the wheel makes it obvious that a request is still in flight.
+  function spinnerNode(small) {
+    const node = el("span", small ? "mc-spinner mc-spinner-sm" : "mc-spinner");
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  }
+
+  function loadingNode(message, small) {
+    const wrap = el("span", "inline-flex items-center gap-2");
+    wrap.setAttribute("role", "status");
+    wrap.setAttribute("aria-live", "polite");
+    wrap.append(spinnerNode(small), el("span", "", message || "Loading…"));
+    return wrap;
+  }
+
+  function setLoadingStatus(node, message, small) {
+    if (!node) return;
+    node.replaceChildren(loadingNode(message, small));
+    node.hidden = !message;
+    node.classList.remove("text-bad");
+  }
+
+  // Only good after a successful load: "Loaded N ..." with data, "No data"
+  // when the request genuinely returned an empty list.
+  function setLoadedStatus(node, count, noun, emptyMessage, prefix) {
+    if (!node) return;
+    const total = Number(count) || 0;
+    const label =
+      (prefix ? prefix + " " : "") +
+      (total > 0
+        ? "Loaded " + total + " " + noun + "."
+        : "No data — " + (emptyMessage || "nothing to load."));
+    node.replaceChildren();
+    node.textContent = label;
+    node.hidden = false;
+    node.classList.remove("text-bad");
+  }
+
   function badge(label, tone) {
     return el(
       "span",
@@ -1050,11 +1100,68 @@
     return badge(entry[0], entry[1]);
   }
 
+  /**
+   * Shared pagination bar. `page` is zero-based; the callback receives the
+   * newly selected zero-based page. Returning the bar lets each list append
+   * it beside its own status/table markup.
+   */
+  function paginationBar(page, totalPages, label, onPageChange, key) {
+    const pages = Math.max(1, Number(totalPages) || 1);
+    const current = Math.min(Math.max(Number(page) || 0, 0), pages - 1);
+    const nav = el(
+      "nav",
+      "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3"
+    );
+    nav.setAttribute("aria-label", label + " pages");
+    nav.dataset.pagination = key || "";
+
+    const text = el("p", "text-xs text-mute", "Page " + (current + 1) + " of " + pages);
+    text.dataset.paginationSummary = "";
+    const controls = el("div", "flex flex-wrap items-center gap-2");
+
+    const make = (textLabel, target, disabled) => {
+      const button = el(
+        "button",
+        "inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow disabled:bg-line disabled:border-line disabled:text-mute disabled:cursor-not-allowed min-h-9 px-3 py-1.5 text-xs",
+        textLabel
+      );
+      button.type = "button";
+      button.dataset.paginationPage = String(target);
+      button.disabled = disabled;
+      button.addEventListener("click", () => {
+        if (!button.disabled) onPageChange(target);
+      });
+      return button;
+    };
+
+    controls.append(make("Previous", current - 1, current <= 0));
+
+    const windowStart = Math.max(0, Math.min(current - 2, pages - 5));
+    const windowEnd = Math.min(pages, Math.max(5, current + 3));
+    for (let index = windowStart; index < windowEnd; index += 1) {
+      const button = make(String(index + 1), index, false);
+      if (index === current) {
+        button.className =
+          "inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-brand border-brand text-white min-h-9 px-3 py-1.5 text-xs";
+        button.setAttribute("aria-current", "page");
+      }
+      controls.append(button);
+    }
+
+    controls.append(make("Next", current + 1, current >= pages - 1));
+    nav.append(text, controls);
+    return nav;
+  }
+
   function setStatus(node, message, isError) {
     if (!node) return;
     const next = message || "";
     const changed = node.textContent !== next;
-    node.textContent = next;
+    if (!isError && /loading/i.test(next)) {
+      node.replaceChildren(loadingNode(next));
+    } else {
+      node.textContent = next;
+    }
     node.hidden = !message;
     node.classList.toggle("text-bad", Boolean(isError));
     node.classList.toggle("text-slate2", !isError);
@@ -1417,6 +1524,13 @@
 
           if (response.ok) {
             setWakeMessage("");
+            if (!backendReadyAnnounced) {
+              backendReadyAnnounced = true;
+              showNotificationToast({
+                title: "Backend ready",
+                message: "You can continue using MediChannel.",
+              });
+            }
             return true;
           }
         } catch {
@@ -2485,9 +2599,7 @@
     state.sessionsLoading = true;
 
     if (status) {
-      status.hidden = false;
-      status.textContent = "Loading available sessions…";
-      status.classList.remove("text-bad");
+      setLoadingStatus(status, "Loading available sessions…");
     }
 
     if (list) list.replaceChildren();
@@ -2538,11 +2650,12 @@
       }
 
       if (status) {
-        status.hidden = sessions.length > 0;
-        status.textContent =
-          sessions.length === 0
-            ? "No sessions match these filters. Try another doctor, specialisation or date."
-            : "";
+        setLoadedStatus(
+          status,
+          sessions.length,
+          sessions.length === 1 ? "session" : "sessions",
+          "No sessions match these filters. Try another doctor, specialisation or date."
+        );
       }
 
       renderSessions();
@@ -2653,6 +2766,12 @@
       syncSummaryNotification(notification);
       void loadAppointments();
       void refreshPatientQueue();
+    } else if (S.role === "MANAGER") {
+      invalidateManagerDashboard();
+      void loadManagerDashboard({ force: true });
+      if (state.manager.receptionLoaded) {
+        void loadManagerReception({ silent: true });
+      }
     }
   }
 
@@ -2842,6 +2961,7 @@
         ? state.sessionWeeks
         : [{ label: "", from: "", to: "" }];
 
+    const grouped = [];
     chunks.forEach((chunk) => {
       const sessions = chunk.from
         ? state.sessions.filter((session) => {
@@ -2849,30 +2969,59 @@
             return date >= chunk.from && date <= chunk.to;
           })
         : state.sessions;
-      if (!sessions.length) return;
+      sessions.forEach((session) => grouped.push({ session, label: chunk.label }));
+    });
 
-      if (chunk.label) {
+    const pageSize = 25;
+    const pages = Math.max(1, Math.ceil(grouped.length / pageSize));
+    const page = Math.min(Math.max(state.sessionsPage || 0, 0), pages - 1);
+    state.sessionsPage = page;
+    const visible = grouped.slice(page * pageSize, (page + 1) * pageSize);
+    let currentLabel = null;
+
+    visible.forEach(({ session, label }) => {
+      if (label && label !== currentLabel) {
+        currentLabel = label;
+        const count = grouped.filter((item) => item.label === label).length;
         list.append(
           el(
             "h3",
             "col-span-full mt-1 text-xs font-bold uppercase tracking-wider text-brand",
-            chunk.label +
-              " · " +
-              sessions.length +
-              (sessions.length === 1 ? " session" : " sessions")
+            label + " · " + count + (count === 1 ? " session" : " sessions")
           )
         );
       }
-
-      sessions.forEach((session) => {
-        list.append(
-          renderSessionCard(
-            session,
-            previousStatuses.get(String(session.sessionId))
-          )
-        );
-      });
+      list.append(
+        renderSessionCard(
+          session,
+          previousStatuses.get(String(session.sessionId))
+        )
+      );
     });
+
+    const container = list.parentElement;
+    let pagination = container && container.querySelector("[data-session-pagination]");
+    if (container && !pagination) {
+      pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+      pagination.dataset.sessionPagination = "";
+      pagination.setAttribute("aria-label", "Session pages");
+      container.append(pagination);
+    }
+    if (pagination) {
+      pagination.replaceChildren(
+        paginationBar(
+          page,
+          pages,
+          "Sessions",
+          (next) => {
+            state.sessionsPage = next;
+            renderSessions();
+          },
+          "sessions"
+        )
+      );
+      pagination.hidden = grouped.length <= pageSize;
+    }
   }
 
   async function refreshSessionQueues() {
@@ -3022,19 +3171,32 @@
       );
       header.append(titleWrap);
 
-      const status = el("p", "text-base sm:text-lg text-slate2", "Loading notices…");
+      const status = el("p", "text-base sm:text-lg text-slate2");
       status.dataset.publicNoticesStatus = "";
       status.setAttribute("role", "status");
+      setLoadingStatus(status, "Loading notices…");
       const list = el("div", "grid gap-6");
       list.dataset.publicNoticesList = "";
 
-      panel.append(header, status, list);
+      const pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+      pagination.dataset.publicNoticesPagination = "";
+      pagination.setAttribute("aria-label", "Hospital notice pages");
+      pagination.hidden = true;
+
+      panel.append(header, status, list, pagination);
     } else {
       panel.className = "grid gap-5 py-2";
       panel.hidden = false;
       panel.style.display = "";
       const list = panel.querySelector("[data-public-notices-list]");
       if (list) list.className = "grid gap-6";
+      if (!panel.querySelector("[data-public-notices-pagination]")) {
+        const pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+        pagination.dataset.publicNoticesPagination = "";
+        pagination.setAttribute("aria-label", "Hospital notice pages");
+        pagination.hidden = true;
+        panel.append(pagination);
+      }
     }
 
     // Place notices prominently on the welcome page (before "How it works")
@@ -3100,15 +3262,21 @@
       if (status) {
         status.hidden = false;
         status.className = "text-base sm:text-lg text-slate2";
-        status.textContent = "No notices published yet.";
+        setLoadedStatus(status, 0, "notices", "No notices published yet.");
       }
+      const emptyPagination = panel.querySelector("[data-public-notices-pagination]");
+      if (emptyPagination) emptyPagination.hidden = true;
       return;
     }
 
     if (status) {
       status.hidden = false;
       status.className = "text-base sm:text-lg text-slate2";
-      status.textContent = "Latest notices published by hospital administration.";
+      setLoadedStatus(
+        status,
+        published.length,
+        published.length === 1 ? "notice" : "notices"
+      );
     }
 
     published.forEach((notice) => {
@@ -3198,6 +3366,25 @@
       card.append(inner);
       list.append(card);
     });
+
+    const pagination = panel.querySelector("[data-public-notices-pagination]");
+    if (pagination) {
+      pagination.replaceChildren(
+        paginationBar(
+          state.publicNoticesPage,
+          state.publicNoticesTotalPages,
+          "Hospital notices",
+          (next) => {
+            state.publicNoticesPage = next;
+            state.publicNoticesLoaded = false;
+            void loadPublicNotices({ force: true });
+            ensurePublicNoticesPanel()?.scrollIntoView({ block: "start" });
+          },
+          "public-notices"
+        )
+      );
+      pagination.hidden = false;
+    }
   }
 
   function showNoticesLoading() {
@@ -3206,10 +3393,12 @@
     const status = panel.querySelector("[data-public-notices-status]");
     const list = panel.querySelector("[data-public-notices-list]");
     if (list) list.replaceChildren();
+    const loadingPagination = panel.querySelector("[data-public-notices-pagination]");
+    if (loadingPagination) loadingPagination.hidden = true;
     if (status) {
       status.hidden = false;
       status.className = "text-base sm:text-lg text-slate2";
-      status.textContent = "Notices are loading…";
+      setLoadingStatus(status, "Notices are loading…");
     }
   }
 
@@ -3225,15 +3414,195 @@
     }
 
     try {
-      const notices = await MC.notices();
-      state.publicNotices = Array.isArray(notices) ? notices : [];
+      const result = await MC.pagedNotices({
+        page: state.publicNoticesPage,
+        size: 25,
+      });
+      const content =
+        result && Array.isArray(result.content) ? result.content : [];
+      state.publicNotices = content.filter(
+        (notice) => !isHiddenPublicNotice(notice)
+      );
+      state.publicNoticesTotalPages = Math.max(
+        1,
+        Number(result && result.totalPages) || 1
+      );
+      if (
+        state.publicNoticesPage >= state.publicNoticesTotalPages &&
+        state.publicNoticesTotalPages > 0
+      ) {
+        state.publicNoticesPage = state.publicNoticesTotalPages - 1;
+        void loadPublicNotices({ force: true });
+        return;
+      }
       state.publicNoticesLoaded = true;
       renderPublicNotices(state.publicNotices);
     } catch (error) {
-      state.publicNotices = [];
+      try {
+        const notices = await MC.notices();
+        state.publicNotices = (Array.isArray(notices) ? notices : []).filter(
+          (notice) => !isHiddenPublicNotice(notice)
+        );
+        const allVisible = state.publicNotices;
+        state.publicNoticesTotalPages = Math.max(
+          1,
+          Math.ceil(allVisible.length / 25)
+        );
+        let page = Math.min(
+          Math.max(state.publicNoticesPage, 0),
+          state.publicNoticesTotalPages - 1
+        );
+        let visible = allVisible.slice(page * 25, page * 25 + 25);
+        if (!visible.length && page > 0) {
+          page -= 1;
+          visible = allVisible.slice(page * 25, page * 25 + 25);
+        }
+        state.publicNoticesPage = page;
+        state.publicNotices = visible;
+      } catch {
+        state.publicNotices = [];
+        state.publicNoticesTotalPages = 1;
+      }
       state.publicNoticesLoaded = true;
-      renderPublicNotices([]);
+      renderPublicNotices(state.publicNotices);
     }
+  }
+
+  // Global notices button: a compact bell in every header opens the most
+  // recent hospital notices; "View all" jumps to the paginated notice page.
+  let noticesPopover = null;
+  let noticesNavWired = false;
+
+  function closeNoticesPopover() {
+    if (noticesPopover) {
+      noticesPopover.remove();
+      noticesPopover = null;
+    }
+  }
+
+  function renderNoticesPopover(popover, items, status) {
+    if (!popover) return;
+    if (status) status.remove();
+    const list = popover.querySelector("[data-notices-nav-list]");
+    if (!list) return;
+    list.replaceChildren();
+    const notices = (Array.isArray(items) ? items : []).slice(0, 3);
+    if (!notices.length) {
+      list.append(el("p", "text-sm text-slate2", "No notices published yet."));
+      return;
+    }
+    notices.forEach((notice) => {
+      const item = el("button", "grid w-full gap-1 rounded-lg border border-line bg-snow p-3 text-left hover:bg-white");
+      item.type = "button";
+      item.append(
+        el("p", "text-sm font-semibold text-ink", notice.title || "Hospital notice"),
+        el("p", "line-clamp-2 text-xs leading-5 text-slate2", notice.body || ""),
+        el("p", "text-[11px] text-mute", formatNoticeDate(notice.publishedAt || notice.createdAt))
+      );
+      item.addEventListener("click", () => {
+        closeNoticesPopover();
+        location.hash = "welcome";
+        setTimeout(() => ensurePublicNoticesPanel()?.scrollIntoView({ block: "start" }), 160);
+      });
+      list.append(item);
+    });
+  }
+
+  function showNoticesPopover(button) {
+    closeNoticesPopover();
+    const rect = button.getBoundingClientRect();
+    const popover = el(
+      "div",
+      "fixed z-[70] grid w-[min(22rem,calc(100vw-2rem))] gap-2 rounded-xl border border-line bg-white p-3 shadow-xl"
+    );
+    popover.setAttribute("role", "dialog");
+    popover.setAttribute("aria-label", "Recent hospital notices");
+    popover.style.top = Math.min(rect.bottom + 8, window.innerHeight - 320) + "px";
+    popover.style.left = Math.max(12, Math.min(rect.left, window.innerWidth - 380)) + "px";
+    popover.append(
+      el("p", "text-xs font-bold uppercase tracking-[0.16em] text-brand", "Hospital notices")
+    );
+    const list = el("div", "grid gap-2");
+    list.dataset.noticesNavList = "";
+    popover.append(list);
+    const loading = el("p", "text-sm text-slate2");
+    setLoadingStatus(loading, "Loading notices…");
+    list.append(loading);
+    const viewAll = el(
+      "button",
+      "justify-self-end rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white",
+      "View all notices →"
+    );
+    viewAll.type = "button";
+    viewAll.addEventListener("click", () => {
+      closeNoticesPopover();
+      state.publicNoticesLoaded = false;
+      location.hash = "welcome";
+      setTimeout(() => {
+        void loadPublicNotices({ force: true });
+        ensurePublicNoticesPanel()?.scrollIntoView({ block: "start" });
+      }, 160);
+    });
+    popover.append(viewAll);
+    document.body.append(popover);
+    noticesPopover = popover;
+
+    (async () => {
+      try {
+        const notices = await MC.notices();
+        state.noticesNavItems = Array.isArray(notices)
+          ? notices.filter((notice) => !isHiddenPublicNotice(notice))
+          : [];
+        if (noticesPopover === popover) {
+          renderNoticesPopover(popover, state.noticesNavItems, loading);
+        }
+      } catch {
+        if (noticesPopover === popover) {
+          renderNoticesPopover(popover, [], loading);
+        }
+      }
+    })();
+  }
+
+  function ensureNoticesNav() {
+    views.forEach((view) => {
+      const header = view.querySelector("header");
+      if (!header || header.querySelector("[data-notices-nav]")) return;
+      const button = el(
+        "button",
+        "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1 text-sm font-semibold text-brand shadow-sm hover:bg-snow",
+        "🔔 Notices"
+      );
+      button.type = "button";
+      button.dataset.noticesNav = "";
+      button.setAttribute("aria-haspopup", "dialog");
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (noticesPopover) {
+          closeNoticesPopover();
+          return;
+        }
+        showNoticesPopover(button);
+      });
+      header.insertBefore(button, header.children[1] || null);
+    });
+
+    if (noticesNavWired) return;
+    noticesNavWired = true;
+    document.addEventListener("click", (event) => {
+      if (
+        noticesPopover &&
+        event.target instanceof Element &&
+        !noticesPopover.contains(event.target) &&
+        !event.target.closest("[data-notices-nav]")
+      ) {
+        closeNoticesPopover();
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeNoticesPopover();
+    });
+    window.addEventListener("resize", closeNoticesPopover);
   }
 
   // ---------------------------------------------------------------
@@ -3320,15 +3689,21 @@
     list.replaceChildren();
 
     if (status) {
-      status.hidden = items.length > 0;
+      status.hidden = false;
       status.textContent = items.length
-        ? ""
+        ? "Loaded " + items.length + (items.length === 1 ? " doctor." : " doctors.")
         : state.directory.items.length
-          ? "No doctors match these filters. Try another name or specialisation."
-          : "No doctors are published yet. Please check back shortly.";
+          ? "No data — No doctors match these filters. Try another name or specialisation."
+          : "No data — No doctors are published yet. Please check back shortly.";
     }
 
-    items.forEach((doctor) => {
+    const pageSize = 25;
+    const pages = Math.max(1, Math.ceil(items.length / pageSize));
+    const page = Math.min(Math.max(state.directory.page || 0, 0), pages - 1);
+    state.directory.page = page;
+    const visible = items.slice(page * pageSize, (page + 1) * pageSize);
+
+    visible.forEach((doctor) => {
       const card = el(
         "article",
         "bg-white border border-line rounded-xl p-5 shadow-sm grid gap-4 content-start"
@@ -3428,6 +3803,30 @@
       card.append(actions);
       list.append(card);
     });
+
+    const container = list.parentElement;
+    let pagination = container && container.querySelector("[data-directory-pagination]");
+    if (container && !pagination) {
+      pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+      pagination.dataset.directoryPagination = "";
+      pagination.setAttribute("aria-label", "Doctor pages");
+      container.append(pagination);
+    }
+    if (pagination) {
+      pagination.replaceChildren(
+        paginationBar(
+          page,
+          pages,
+          "Doctor directory",
+          (next) => {
+            state.directory.page = next;
+            renderDoctorDirectory();
+          },
+          "directory"
+        )
+      );
+      pagination.hidden = items.length <= pageSize;
+    }
   }
 
   async function loadDoctorDirectory(options) {
@@ -3438,9 +3837,7 @@
     state.directory.loading = true;
 
     if (!settings.silent && status) {
-      status.hidden = false;
-      status.textContent = "Loading hospital doctors…";
-      status.classList.remove("text-bad");
+      setLoadingStatus(status, "Loading hospital doctors…");
     }
 
     try {
@@ -4040,21 +4437,161 @@
     if (wasHidden) animateEntry(success, 0, 360);
   }
 
+  // Reusable "How to pay" dialog. The amount is read from the appointment
+  // returned by the server; the client only submits the payment method.
+  function findPaymentAppointment(appointmentId) {
+    const match = (list) =>
+      (Array.isArray(list) ? list : []).find(
+        (item) =>
+          item &&
+          String(item.appointmentId || item.id) === String(appointmentId)
+      );
+    return (
+      match(state.appointments) ||
+      match(state.booking) ||
+      match(state.manager.reception) ||
+      match(state.consult.appointment) ||
+      null
+    );
+  }
+
+  function openPaymentDialog(appointmentId, onPaid) {
+    const appointment = findPaymentAppointment(appointmentId);
+    const amount = appointment && appointment.consultationFeeLkr != null
+      ? money(appointment.consultationFeeLkr)
+      : "Confirmed by the hospital when payment is recorded";
+
+    const overlay = el(
+      "div",
+      "fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4"
+    );
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-label", "How to pay");
+
+    const card = el(
+      "div",
+      "grid w-full max-w-md gap-4 rounded-2xl border border-line bg-white p-5 shadow-2xl"
+    );
+    card.append(
+      el("h2", "text-xl font-bold text-ink", "How to pay"),
+      el(
+        "p",
+        "text-sm leading-6 text-slate2",
+        "Choose how you would like to pay. The amount is set by the hospital for this appointment."
+      )
+    );
+
+    const details = el("div", "grid gap-1 rounded-xl border border-line bg-snow p-3 text-sm");
+    details.append(
+      el("p", "", "Amount: " + amount),
+      el(
+        "p",
+        "text-xs text-slate2",
+        appointment
+          ? "Reference " +
+              referenceOf(appointment.bookingReference) +
+              (appointment.doctorName ? " · Dr. " + appointment.doctorName : "") +
+              (appointment.sessionDate ? " · " + formatDate(appointment.sessionDate) : "")
+          : "Reference will be shown on your appointment."
+      )
+    );
+    card.append(details);
+
+    const methods = el("fieldset", "grid gap-2");
+    methods.append(el("legend", "text-sm font-semibold text-ink", "Payment method"));
+    const cash = document.createElement("label");
+    cash.className = "flex items-center gap-2 rounded-lg border border-line p-3 text-sm";
+    const cashRadio = document.createElement("input");
+    cashRadio.type = "radio";
+    cashRadio.name = "payment-method";
+    cashRadio.value = "CASH";
+    cashRadio.checked = true;
+    cash.append(cashRadio, el("span", "", "Cash at the counter"));
+    const cardMethod = document.createElement("label");
+    cardMethod.className = "flex items-center gap-2 rounded-lg border border-line p-3 text-sm";
+    const cardRadio = document.createElement("input");
+    cardRadio.type = "radio";
+    cardRadio.name = "payment-method";
+    cardRadio.value = "CARD";
+    cardMethod.append(cardRadio, el("span", "", "Card payment (simulated)"));
+    methods.append(cash, cardMethod);
+    card.append(methods);
+
+    const status = el("p", "text-sm text-slate2", "");
+    status.hidden = true;
+    const actions = el("div", "flex flex-wrap justify-end gap-2");
+    const cancel = el(
+      "button",
+      "inline-flex min-h-10 items-center rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold text-slate2 hover:bg-snow",
+      "Cancel"
+    );
+    cancel.type = "button";
+    const confirm = el(
+      "button",
+      "inline-flex min-h-10 items-center rounded-lg border border-brand bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-d disabled:cursor-not-allowed disabled:opacity-60",
+      "Confirm payment"
+    );
+    confirm.type = "button";
+    actions.append(cancel, confirm);
+    card.append(status, actions);
+    overlay.append(card);
+    document.body.append(overlay);
+    cashRadio.focus();
+
+    const close = () => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKeydown);
+    };
+    const onKeydown = (event) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("keydown", onKeydown);
+    cancel.addEventListener("click", close);
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) close();
+    });
+
+    confirm.addEventListener("click", async () => {
+      const method = cardRadio.checked ? "CARD" : "CASH";
+      confirm.disabled = true;
+      status.hidden = false;
+      status.textContent = "Recording payment…";
+      try {
+        const result = await MC.pay(appointmentId, method);
+        close();
+        const paidAmount =
+          result && result.amount != null ? money(result.amount) : amount;
+        setAppMessage(
+          "Payment successful — " +
+            method.toLowerCase() +
+            " · " +
+            paidAmount +
+            (result && result.paymentReference
+              ? " · Ref " + referenceOf(result.paymentReference)
+              : ""),
+          "success"
+        );
+        setTimeout(() => setAppMessage(""), 6000);
+        if (typeof onPaid === "function") await onPaid(result);
+      } catch (error) {
+        status.textContent = error.message || "Payment could not be recorded.";
+        confirm.disabled = false;
+      }
+    });
+  }
+
   async function payBooking(appointmentId) {
     const pay = document.querySelector("[data-booking-pay]");
     const message = document.querySelector("[data-booking-message]");
 
-    if (pay) pay.disabled = true;
-
-    try {
-      await MC.pay(appointmentId, "CARD");
-      if (message) message.textContent = "Paid by card. You’re ready when the doctor calls you.";
+    openPaymentDialog(appointmentId, async () => {
+      if (message) message.textContent = "Payment recorded. You’re ready when the doctor calls you.";
       if (pay) pay.hidden = true;
       await Promise.allSettled([loadAppointments(), refreshPatientQueue()]);
-    } catch (error) {
-      if (message) message.textContent = error.message;
-      if (pay) pay.disabled = false;
-    }
+      invalidateManagerDashboard();
+    });
+    if (pay) pay.disabled = false;
   }
 
   // ---------------------------------------------------------------
@@ -4179,7 +4716,7 @@
     if (status) {
       status.hidden = false;
       status.classList.remove("hidden", "text-bad");
-      status.textContent = "Appointments are loading…";
+      setLoadingStatus(status, "Appointments are loading…");
     }
 
     try {
@@ -4206,8 +4743,13 @@
         banner.hidden = true;
       }
       if (status) {
-        status.hidden = true;
-        status.classList.add("hidden");
+        status.classList.remove("hidden");
+        setLoadedStatus(
+          status,
+          list.length,
+          list.length === 1 ? "appointment" : "appointments",
+          "No appointments were returned for your account."
+        );
       }
       if (empty) {
         empty.hidden = list.length > 0;
@@ -4250,7 +4792,13 @@
     );
     tbody.replaceChildren();
 
-    list.forEach((appointment) => {
+    const pageSize = 25;
+    const pages = Math.max(1, Math.ceil((list || []).length / pageSize));
+    const page = Math.min(Math.max(state.appointmentsPage || 0, 0), pages - 1);
+    state.appointmentsPage = page;
+    const visible = (list || []).slice(page * pageSize, (page + 1) * pageSize);
+
+    visible.forEach((appointment) => {
       const row = document.createElement("tr");
       const appointmentId = String(appointment.appointmentId || "");
       const previousState = previousStates.get(appointmentId);
@@ -4456,6 +5004,30 @@
       row.append(actions);
       tbody.append(row);
     });
+
+    const container = tbody.closest("section") || tbody.parentElement;
+    let pagination = container && container.querySelector("[data-appointments-pagination]");
+    if (container && !pagination) {
+      pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+      pagination.dataset.appointmentsPagination = "";
+      pagination.setAttribute("aria-label", "Appointment pages");
+      container.append(pagination);
+    }
+    if (pagination) {
+      pagination.replaceChildren(
+        paginationBar(
+          page,
+          pages,
+          "Appointments",
+          (next) => {
+            state.appointmentsPage = next;
+            renderAppointments(state.appointments);
+          },
+          "appointments"
+        )
+      );
+      pagination.hidden = (list || []).length <= pageSize;
+    }
   }
 
   function actionButton(label, tone, name, id) {
@@ -4637,19 +5209,13 @@
 
   async function payAppointment(appointmentId, button) {
     if (!appointmentId) return;
-    if (button) button.disabled = true;
-
-    try {
-      await MC.pay(appointmentId, "CARD");
-      setAppMessage("");
+    openPaymentDialog(appointmentId, async () => {
       await loadAppointments();
       if (state.manager.receptionLoaded) {
         await loadManagerReception({ silent: true });
       }
-    } catch (error) {
-      setAppMessage(error.message);
-      if (button) button.disabled = false;
-    }
+      invalidateManagerDashboard();
+    });
   }
 
   /**
@@ -4995,6 +5561,7 @@
       if (state.manager.receptionLoaded) {
         await loadManagerReception({ silent: true });
       }
+      invalidateManagerDashboard();
       setAppMessage(
         "Your appointment is cancelled successfully. Your reason has been recorded.",
         "success"
@@ -5342,11 +5909,11 @@
 
       if (empty) empty.hidden = true;
       if (statusNode && !settings.silent) {
-        setStatus(
+        setLoadedStatus(
           statusNode,
-          queue.appointments.length
-            ? ""
-            : "No patients have booked this session yet."
+          queue.appointments.length,
+          queue.appointments.length === 1 ? "patient" : "patients",
+          "No patients have booked this session yet."
         );
       }
 
@@ -5453,7 +6020,14 @@
 
     tbody.replaceChildren();
 
-    (queue.appointments || []).forEach((appointment) => {
+    const all = queue.appointments || [];
+    const pageSize = 25;
+    const pages = Math.max(1, Math.ceil(all.length / pageSize));
+    const page = Math.min(Math.max(state.doctor.page || 0, 0), pages - 1);
+    state.doctor.page = page;
+    const visible = all.slice(page * pageSize, (page + 1) * pageSize);
+
+    visible.forEach((appointment) => {
       const row = document.createElement("tr");
 
       if (appointment.status === "IN_CONSULTATION") {
@@ -5681,6 +6255,30 @@
       row.append(actions);
       tbody.append(row);
     });
+
+    const container = tbody.closest("section") || tbody.parentElement;
+    let pagination = container && container.querySelector("[data-doctor-pagination]");
+    if (container && !pagination) {
+      pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+      pagination.dataset.doctorPagination = "";
+      pagination.setAttribute("aria-label", "Doctor appointment pages");
+      container.append(pagination);
+    }
+    if (pagination) {
+      pagination.replaceChildren(
+        paginationBar(
+          page,
+          pages,
+          "Doctor appointments",
+          (next) => {
+            state.doctor.page = next;
+            renderDoctorRows(queue, session);
+          },
+          "doctor-rows"
+        )
+      );
+      pagination.hidden = all.length <= pageSize;
+    }
   }
 
   function doctorAction(label, tone, name, id) {
@@ -6529,6 +7127,16 @@
       if (refreshed && refreshed.status === "IN_CONSULTATION") {
         appointment = refreshed;
       }
+    }
+
+    // Every room opening is audited server-side and notifies the other
+    // participant so both sides can join at the same time.
+    if (
+      S &&
+      ["CUSTOMER", "DOCTOR"].includes(S.role) &&
+      ["IN_CONSULTATION", "COMPLETED"].includes(appointment.status)
+    ) {
+      void MC.joinConsultation(appointmentId).catch(() => {});
     }
 
     state.consult.appointmentId = appointmentId;
@@ -8106,7 +8714,7 @@
     if (!S || S.role !== "ADMIN") return;
     subscribe("admin-audit-logs", "/topic/audit-logs", (log) => {
       const tbody = document.querySelector("[data-admin-audit-tbody]");
-      if (!tbody) return;
+      if (!tbody || state.audit.page !== 0) return;
       const emptyRow = tbody.querySelector("td[colspan]");
       if (emptyRow) emptyRow.closest("tr").remove();
 
@@ -8121,23 +8729,69 @@
   }
 
   async function loadAuditLogs() {
+    const escapeError = (err) => escapeHtml(err.message || "Unknown error");
     const tbody = document.querySelector("[data-admin-audit-tbody]");
     if (!tbody) return;
 
+    tbody.innerHTML =
+      '<tr><td colspan="5" class="text-center py-4 text-mute">' +
+      '<span class="inline-flex items-center gap-2"><span class="mc-spinner" aria-hidden="true"></span>Loading audit log…</span>' +
+      "</td></tr>";
+
+    const container = tbody.closest("section") || tbody.parentElement;
+    let pagination = container && container.querySelector("[data-audit-pagination]");
+    if (container && !pagination) {
+      pagination = el(
+        "nav",
+        "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3"
+      );
+      pagination.dataset.auditPagination = "";
+      pagination.setAttribute("aria-label", "Audit log pages");
+      container.append(pagination);
+    }
+
     try {
-      const logs = await MC.auditLogs();
-      if (!Array.isArray(logs) || !logs.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-mute">No audit log entries recorded yet.</td></tr>';
-        return;
+      const result = await MC.auditLogs({
+        page: state.audit.page,
+        size: 25,
+      });
+      const logs = Array.isArray(result)
+        ? result
+        : result && Array.isArray(result.content)
+          ? result.content
+          : [];
+      state.audit.totalPages = Math.max(
+        1,
+        Number(result && result.totalPages) ||
+          Math.max(1, Math.ceil(logs.length / 25))
+      );
+
+      if (!logs.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-mute">No data — No audit log entries recorded yet.</td></tr>';
+      } else {
+        tbody.replaceChildren();
+        logs.forEach((log) => tbody.append(renderAuditLogRow(log)));
       }
 
-      tbody.replaceChildren();
-      logs.forEach((log) => tbody.append(renderAuditLogRow(log)));
+      if (pagination) {
+        pagination.replaceChildren(
+          paginationBar(
+            state.audit.page,
+            state.audit.totalPages,
+            "Audit log",
+            (next) => {
+              state.audit.page = next;
+              loadOnce(loadAuditLogs);
+            },
+            "audit-logs"
+          )
+        );
+      }
     } catch (err) {
       console.warn("Could not load audit logs:", err);
       // Escape the message: even though the API client sanitises server
       // text, the error row must never interpret a value as markup.
-      const message = escapeHtml(err.message || "Unknown error");
+      const message = escapeError(err);
       tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-rose-600">Failed to load audit logs: ${message}</td></tr>`;
     }
   }
@@ -8728,7 +9382,8 @@
     editingId: null,
     editingPublished: true,
     page: 1,
-    pageSize: 6,
+    pageSize: 25,
+    totalPages: 1,
   };
 
   function setManagerNoticeFormMode(mode, notice) {
@@ -8949,7 +9604,7 @@
       listStatus.dataset.managerNoticesStatus = "";
       listStatus.setAttribute("aria-live", "polite");
       listStatus.className = "block text-sm text-slate2";
-      listStatus.textContent = "Loading notices…";
+      setLoadingStatus(listStatus, "Loading notices…");
       const list = el("div", "grid gap-4 md:grid-cols-2");
       list.dataset.managerNotices = "";
       list.addEventListener("click", (event) => {
@@ -8982,8 +9637,7 @@
       pagination.addEventListener("click", (event) => {
         const button = event.target.closest("button[data-manager-notices-page]");
         if (!button || button.disabled) return;
-        const notices = Array.isArray(state.managerNotices) ? state.managerNotices : [];
-        const pages = Math.max(1, Math.ceil(notices.length / managerNoticeState.pageSize));
+        const pages = Math.max(1, managerNoticeState.totalPages || 1);
         const direction = button.dataset.managerNoticesPage;
         const nextPage =
           direction === "next"
@@ -8992,7 +9646,7 @@
               ? managerNoticeState.page - 1
               : managerNoticeState.page;
         managerNoticeState.page = Math.min(Math.max(1, nextPage), pages);
-        renderManagerNoticesPage();
+        void loadManagerNotices();
       });
 
       listCard.append(listStatus, list, pagination);
@@ -9010,18 +9664,15 @@
     if (!container) return;
 
     const notices = Array.isArray(state.managerNotices) ? state.managerNotices : [];
-    const size = managerNoticeState.pageSize;
-    const pages = Math.max(1, Math.ceil(notices.length / size));
+    const pages = Math.max(1, managerNoticeState.totalPages || 1);
     const page = Math.min(Math.max(1, managerNoticeState.page), pages);
     managerNoticeState.page = page;
 
-    const start = notices.length ? (page - 1) * size : 0;
-    const end = Math.min(start + size, notices.length);
-    container.replaceChildren(...notices.slice(start, end).map(renderManagerNotice));
+    container.replaceChildren(...notices.map(renderManagerNotice));
 
     if (!pagination) return;
 
-    if (notices.length <= size) {
+    if (pages <= 1) {
       pagination.hidden = true;
       pagination.replaceChildren();
       return;
@@ -9032,13 +9683,7 @@
     const label = el(
       "p",
       "text-xs text-mute",
-      "Showing " +
-        (start + 1) +
-        "–" +
-        end +
-        " of " +
-        notices.length +
-        " notices"
+      "Page " + page + " of " + pages + " · " + notices.length + " notice(s)"
     );
 
     const controls = el("div", "flex items-center gap-2");
@@ -9084,32 +9729,47 @@
     setStatus(status, "Loading notices…");
 
     try {
-      const notices = await callWithWakeRetry(() => MC.managerNotices(), {
-        retry: true,
-      });
-      if (!Array.isArray(notices)) {
-        throw new Error("The notice service returned an invalid response.");
+      const requestedPage =
+        typeof settings.page === "number"
+          ? settings.page
+          : managerNoticeState.page;
+      managerNoticeState.page = Math.max(1, requestedPage);
+
+      const result = await callWithWakeRetry(
+        () =>
+          MC.pagedManagerNotices({
+            page: managerNoticeState.page - 1,
+            size: managerNoticeState.pageSize,
+          }),
+        { retry: true }
+      );
+      const notices = Array.isArray(result)
+        ? result
+        : result && Array.isArray(result.content)
+          ? result.content
+          : [];
+      const totalPages = Math.max(
+        1,
+        Number(result && result.totalPages) || 1
+      );
+
+      if (!notices.length && managerNoticeState.page > totalPages && !settings.retried) {
+        managerNoticeState.page = totalPages;
+        return loadManagerNotices({ ...settings, page: totalPages, retried: true });
       }
 
       state.managerNotices = notices;
-      if (typeof settings.page === "number") {
-        managerNoticeState.page = settings.page;
-      }
+      managerNoticeState.totalPages = totalPages;
+      managerNoticeState.page = Math.min(managerNoticeState.page, totalPages);
+      state.noticesNavItems = [];
       renderManagerNoticesPage();
 
-      if (notices.length === 0) {
-        setStatus(
-          status,
-          settings.successMessage
-            ? settings.successMessage + " No notices have been created."
-            : "No notices have been created."
-        );
-        return true;
-      }
-
-      setStatus(
+      setLoadedStatus(
         status,
-        settings.successMessage || "Showing " + notices.length + " notices."
+        notices.length,
+        notices.length === 1 ? "notice" : "notices",
+        "No notices have been created.",
+        settings.successMessage || ""
       );
       return true;
     } catch (error) {
@@ -9328,26 +9988,68 @@
     setStatus(status, "Loading feedback…");
 
     try {
-      const reviews = await MC.managerReviews();
-      if (!Array.isArray(reviews)) {
-        throw new Error("The review service returned an invalid response.");
-      }
+      const result = await MC.pagedManagerReviews({
+        page: state.manager.reviewsPage,
+        size: 25,
+      });
+      const reviews = Array.isArray(result)
+        ? result
+        : result && Array.isArray(result.content)
+          ? result.content
+          : [];
+      const totalPages = Math.max(
+        1,
+        Number(result && result.totalPages) ||
+          Math.max(1, Math.ceil(reviews.length / 25))
+      );
 
       if (reviews.length === 0) {
-        setStatus(
+        const holder = container.parentElement;
+        const emptyPagination =
+          holder && holder.querySelector("[data-manager-reviews-pagination]");
+        if (emptyPagination) emptyPagination.hidden = true;
+        setLoadedStatus(
           status,
-          settings.successMessage
-            ? settings.successMessage + " No feedback is currently available."
-            : "No feedback is currently available for moderation."
+          0,
+          "reviews",
+          "No feedback is currently available for moderation.",
+          settings.successMessage || ""
         );
         return true;
       }
 
       container.replaceChildren(...reviews.map(renderManagerReview));
-      setStatus(
+      setLoadedStatus(
         status,
-        settings.successMessage || "Showing " + reviews.length + " reviews."
+        reviews.length,
+        reviews.length === 1 ? "review" : "reviews",
+        "",
+        settings.successMessage || ""
       );
+
+      const holder = container.parentElement;
+      let pagination = holder && holder.querySelector("[data-manager-reviews-pagination]");
+      if (holder && !pagination) {
+        pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+        pagination.dataset.managerReviewsPagination = "";
+        pagination.setAttribute("aria-label", "Feedback pages");
+        holder.append(pagination);
+      }
+      if (pagination) {
+        pagination.hidden = false;
+        pagination.replaceChildren(
+          paginationBar(
+            state.manager.reviewsPage,
+            totalPages,
+            "Patient feedback",
+            (next) => {
+              state.manager.reviewsPage = next;
+              void loadManagerReviews();
+            },
+            "manager-reviews"
+          )
+        );
+      }
       return true;
     } catch (error) {
       console.warn("Could not load manager feedback:", error);
@@ -9424,8 +10126,7 @@
     const status = document.querySelector("[data-manager-reception-status]");
 
     if (!settings.silent && status) {
-      status.hidden = false;
-      status.textContent = "Loading today’s appointments…";
+      setLoadingStatus(status, "Loading today’s appointments…");
       status.classList.remove("text-rose-600");
     }
 
@@ -9438,12 +10139,12 @@
       state.manager.receptionLoaded = true;
       renderManagerReception();
       if (status) {
-        if (state.manager.reception.length === 0) {
-          status.hidden = false;
-          status.textContent = "No appointments are booked for today yet.";
-        } else {
-          status.hidden = true;
-        }
+        setLoadedStatus(
+          status,
+          state.manager.reception.length,
+          state.manager.reception.length === 1 ? "appointment" : "appointments",
+          "No appointments are booked for today yet."
+        );
       }
     } catch (error) {
       console.warn("Could not load reception appointments:", error);
@@ -9643,11 +10344,22 @@
       td.colSpan = 6;
       tr.append(td);
       tbody.replaceChildren(tr);
+      const emptyContainer = tbody.closest("section") || tbody.parentElement;
+      const emptyPagination =
+        emptyContainer &&
+        emptyContainer.querySelector("[data-reception-pagination]");
+      if (emptyPagination) emptyPagination.hidden = true;
       return;
     }
 
     tbody.replaceChildren();
-    list.forEach((appointment) => {
+    const pageSize = 25;
+    const pages = Math.max(1, Math.ceil(list.length / pageSize));
+    const page = Math.min(Math.max(state.manager.receptionPage || 0, 0), pages - 1);
+    state.manager.receptionPage = page;
+    const visible = list.slice(page * pageSize, (page + 1) * pageSize);
+
+    visible.forEach((appointment) => {
       const tr = document.createElement("tr");
       const reference = referenceOf(appointment.bookingReference);
       const status = appointment.status || "BOOKED";
@@ -9743,6 +10455,30 @@
       tr.append(tdRef, tdPatient, tdNumber, tdStatus, tdPayment, tdActions);
       tbody.append(tr);
     });
+
+    const container = tbody.closest("section") || tbody.parentElement;
+    let pagination = container && container.querySelector("[data-reception-pagination]");
+    if (container && !pagination) {
+      pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
+      pagination.dataset.receptionPagination = "";
+      pagination.setAttribute("aria-label", "Reception appointment pages");
+      container.append(pagination);
+    }
+    if (pagination) {
+      pagination.replaceChildren(
+        paginationBar(
+          page,
+          pages,
+          "Reception appointments",
+          (next) => {
+            state.manager.receptionPage = next;
+            renderManagerReception();
+          },
+          "reception"
+        )
+      );
+      pagination.hidden = list.length <= pageSize;
+    }
   }
 
   async function markManagerArrived(appointmentId, button) {
@@ -9987,6 +10723,10 @@
 
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
+    if (success) {
+      success.hidden = false;
+      success.textContent = "Connecting to the hospital service…";
+    }
 
     try {
       const response = await fetchWithTimeout("/api/auth/login", {
@@ -10033,6 +10773,7 @@
     } catch {
       showErr("login-err", "Unable to reach the login service. Please try again.");
     } finally {
+      if (success) success.hidden = true;
       if (button) button.disabled = false;
     }
   }
@@ -10059,6 +10800,17 @@
 
     const button = form.querySelector('button[type="submit"]');
     if (button) button.disabled = true;
+    let status = form.querySelector("[data-register-status]");
+    if (!status && button) {
+      status = el("p", "text-sm text-slate2", "");
+      status.dataset.registerStatus = "";
+      status.hidden = true;
+      form.insertBefore(status, button);
+    }
+    if (status) {
+      status.hidden = false;
+      status.textContent = "Creating your account…";
+    }
 
     try {
       const response = await fetchWithTimeout("/api/auth/register", {
@@ -10113,6 +10865,7 @@
     } catch {
       showErr("register-err", "Unable to reach the registration service.");
     } finally {
+      if (status) status.hidden = true;
       if (button) button.disabled = false;
     }
   }
@@ -10197,6 +10950,7 @@
     }
 
     if (target.id === "manager-f") {
+      state.manager.receptionPage = 0;
       renderManagerReception();
       return;
     }
@@ -10666,6 +11420,7 @@
     searchForm.addEventListener("submit", (event) => {
       event.preventDefault();
       state.sessionsLoaded = false;
+      state.sessionsPage = 0;
       void loadSessions();
     });
   }
@@ -10674,6 +11429,7 @@
   if (directoryForm) {
     directoryForm.addEventListener("submit", (event) => {
       event.preventDefault();
+      state.directory.page = 0;
       directoryFilters();
       renderDoctorDirectory();
     });
@@ -11102,30 +11858,19 @@
     true
   );
 
-  document.addEventListener("focusout", (event) => {
-    if (!searchableSelect || !searchSelectPanel) return;
-    setTimeout(() => {
-      if (!searchableSelect) return;
-      if (
-        searchSelectPanel.panel.contains(document.activeElement) ||
-        document.activeElement === searchableSelect
-      ) {
-        return;
-      }
-      closeSearchSelect();
-    }, 0);
+  // The dropdown stays open until the user chooses an option, presses
+  // Escape, or clicks outside it. Scrolling and focus changes are part of
+  // searching and must not dismiss the panel mid-search.
+  window.addEventListener("resize", () => {
+    if (searchableSelect && searchSelectPanel) {
+      positionSearchSelectPanel(searchableSelect, searchSelectPanel.panel);
+    }
   });
-
-  window.addEventListener("resize", () => closeSearchSelect());
   window.addEventListener(
     "scroll",
-    (event) => {
-      if (
-        searchSelectPanel &&
-        Date.now() >= suppressScrollCloseUntil &&
-        !searchSelectPanel.panel.contains(event.target)
-      ) {
-        closeSearchSelect();
+    () => {
+      if (searchableSelect && searchSelectPanel) {
+        positionSearchSelectPanel(searchableSelect, searchSelectPanel.panel);
       }
     },
     true
@@ -11178,6 +11923,7 @@
     });
   }
   setupPublicScrollReveals();
+  ensureNoticesNav();
   // ---------------------------------------------------------------
   // Boot
   // ---------------------------------------------------------------

@@ -2,6 +2,10 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Workspace from "@/components/common/workspace";
+import {
+  LoadingIndicator,
+  Spinner,
+} from "@/components/common/loading-indicator";
 import { ApiError, apiRequest } from "@/lib/api";
 
 type PatientProfile = {
@@ -143,7 +147,9 @@ export default function ProfilePage() {
         </p>
 
         {loading ? (
-          <p role="status" className="mt-4">Loading your profile...</p>
+          <p className="mt-4">
+            <LoadingIndicator label="Loading your profile..." />
+          </p>
         ) : (
           <form onSubmit={saveProfile} className="mt-5 grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium">
@@ -182,11 +188,15 @@ export default function ProfilePage() {
             {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p>}
             {message && <p role="status" className="text-sm text-green-700 sm:col-span-2">{message}</p>}
             <button className="primary-button sm:col-span-2" disabled={saving}>
-              {saving
-                ? "Saving profile..."
-                : hasProfile
-                  ? "Save changes"
-                  : "Create patient profile"}
+              {saving ? (
+                <>
+                  <Spinner small /> Saving profile...
+                </>
+              ) : hasProfile ? (
+                "Save changes"
+              ) : (
+                "Create patient profile"
+              )}
             </button>
           </form>
         )}

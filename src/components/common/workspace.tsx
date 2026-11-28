@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { LoadingIndicator } from "@/components/common/loading-indicator";
+import { apiRequest } from "@/lib/api";
 
 type Item = {
   label: string;
@@ -51,7 +59,23 @@ export default function Workspace({
     "patient" | "doctor" | "manager" | "admin" | null
   >(null);
   const [sessionError, setSessionError] = useState("");
+  const [unreadCount, setUnreadCount] = useState<number | null>(null);
   const items = navigation[role];
+
+  const refreshNotifications = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const data = await apiRequest<{ unreadCount?: number }>(
+        "notifications/unread-count",
+        { signal }
+      );
+      if (signal?.aborted) return;
+      setUnreadCount(
+        typeof data.unreadCount === "number" ? data.unreadCount : 0
+      );
+    } catch {
+      if (!signal?.aborted) setUnreadCount(null);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -101,6 +125,30 @@ export default function Workspace({
     };
   }, [role, router]);
 
+  useEffect(() => {
+    if (!sessionRole) return;
+    const controller = new AbortController();
+    apiRequest<{ unreadCount?: number }>("notifications/unread-count", {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setUnreadCount(
+          typeof data.unreadCount === "number" ? data.unreadCount : 0
+        );
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setUnreadCount(null);
+      });
+    const interval = window.setInterval(() => {
+      void refreshNotifications();
+    }, 60_000);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+    };
+  }, [sessionRole, refreshNotifications]);
+
   async function logout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const tabToken = sessionStorage.getItem("mc_tab_token");
@@ -126,7 +174,11 @@ export default function Workspace({
     return <p role="alert" className="p-6 text-red-700">{sessionError}</p>;
   }
   if (!sessionRole) {
-    return <p className="p-6 text-slate-600">Verifying your session…</p>;
+    return (
+      <p className="p-6 text-slate-600">
+        <LoadingIndicator label="Verifying your session…" />
+      </p>
+    );
   }
 
   return (
@@ -136,6 +188,32 @@ export default function Workspace({
           MediChannel
         </Link>
         <div className="flex items-center gap-4 text-sm">
+          <button
+            type="button"
+            className="flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-slate-700 hover:bg-blue-50 hover:text-blue-700"
+            onClick={() => void refreshNotifications()}
+            aria-label={
+              unreadCount === null
+                ? "Refresh notifications"
+                : `Refresh notifications, ${unreadCount} unread`
+            }
+            title="Refresh notifications"
+          >
+            <svg
+              aria-hidden="true"
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+              <path d="M10 21h4" />
+            </svg>
+            <span>{unreadCount === null ? "Notifications" : `${unreadCount} unread`}</span>
+          </button>
           <span className="rounded-full bg-blue-50 px-3 py-1 font-semibold uppercase text-blue-700">
             {role}
           </span>

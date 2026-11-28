@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import PublicLayout from "@/components/common/public-layout";
+import { Spinner } from "@/components/common/loading-indicator";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -30,8 +31,9 @@ export default function RegisterPage() {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading) return;
     setError("");
-    setStatusMessage("");
+    setStatusMessage("Submitting your details to the backend...");
     setProfileSetupRequired(false);
     setLoading(true);
 
@@ -53,6 +55,7 @@ export default function RegisterPage() {
         return;
       }
       if (response.status === 422 && data.profileCreated === false) {
+        setStatusMessage("");
         setError(data.message || "Your patient profile needs to be completed.");
         setProfileSetupRequired(true);
         return;
@@ -69,9 +72,11 @@ export default function RegisterPage() {
           sessionStorage.setItem("mc_tab_token", data.token);
         } catch {}
       }
+      setStatusMessage(data.message || "Account created.");
       router.push("/appointments");
       router.refresh();
     } catch (err) {
+      setStatusMessage("");
       setError(err instanceof Error ? err.message : "Registration failed.");
     } finally {
       setLoading(false);
@@ -134,7 +139,8 @@ export default function RegisterPage() {
           </label>
 
           {statusMessage && (
-            <p role="status" className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 sm:col-span-2">
+            <p role="status" className="flex items-center gap-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-800 sm:col-span-2">
+              {loading && <Spinner small />}
               {statusMessage}
             </p>
           )}
@@ -150,7 +156,13 @@ export default function RegisterPage() {
           )}
 
           <button className="primary-button sm:col-span-2" disabled={loading}>
-            {loading ? "Creating account..." : "Register"}
+            {loading ? (
+              <>
+                <Spinner small /> Please wait...
+              </>
+            ) : (
+              "Register"
+            )}
           </button>
         </form>
 
