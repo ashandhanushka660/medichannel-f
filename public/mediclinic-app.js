@@ -5455,7 +5455,6 @@
           first: normalized.first,
           last: normalized.last,
         };
-        state.appointmentsPage = state.appointmentHistoryPage;
       }
 
       const combined = [
@@ -5515,7 +5514,6 @@
       if (tbody) tbody.replaceChildren();
       if (empty) empty.hidden = true;
       state.appointmentHistoryPage = defaultAppointmentsPage();
-      state.appointmentsPage = state.appointmentHistoryPage;
       renderAppointmentsPagination();
       hideQueue();
     } finally {
@@ -5557,13 +5555,7 @@
     );
     tbody.replaceChildren();
 
-    const pageSize = 25;
-    const pages = Math.max(1, Math.ceil((list || []).length / pageSize));
-    const page = Math.min(Math.max(state.appointmentsPage || 0, 0), pages - 1);
-    state.appointmentsPage = page;
-    const visible = (list || []).slice(page * pageSize, (page + 1) * pageSize);
-
-    visible.forEach((appointment) => {
+    (list || []).forEach((appointment) => {
       const row = document.createElement("tr");
       const appointmentId = String(appointment.appointmentId || "");
       const previousState = previousStates.get(appointmentId);
@@ -5769,30 +5761,6 @@
       row.append(actions);
       tbody.append(row);
     });
-
-    const container = tbody.closest("section") || tbody.parentElement;
-    let pagination = container && container.querySelector("[data-appointments-pagination]");
-    if (container && !pagination) {
-      pagination = el("nav", "flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3");
-      pagination.dataset.appointmentsPagination = "";
-      pagination.setAttribute("aria-label", "Appointment pages");
-      container.append(pagination);
-    }
-    if (pagination) {
-      pagination.replaceChildren(
-        paginationBar(
-          page,
-          pages,
-          "Appointments",
-          (next) => {
-            state.appointmentsPage = next;
-            renderAppointments(state.appointments);
-          },
-          "appointments"
-        )
-      );
-      pagination.hidden = (list || []).length <= pageSize;
-    }
   }
 
   function actionButton(label, tone, name, id) {
