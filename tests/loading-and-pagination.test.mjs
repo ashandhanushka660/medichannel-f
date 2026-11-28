@@ -24,7 +24,6 @@ test("static app shows a turning circular wheel with loading text", () => {
 test("static lists and paged requests use 25 records per page", () => {
   assert.match(APP, /const pageSize = 25;/);
   assert.match(APP, /size: 25,/);
-  assert.match(APP, /pageSize: 25,/)
   assert.doesNotMatch(APP, /const pageSize = (?:5|6|10);/);
   assert.doesNotMatch(APP, /size: (?:5|6|10),/);
 });
@@ -51,20 +50,18 @@ test("Next.js loading and empty states use the shared spinner and status", () =>
   assert.match(AUDIT, /<DataStatus[\s\S]*count=\{logs\.length\}/);
 });
 
-test("every in-progress static status renders the circular wheel", () => {
+test("in-progress static status renders the circular wheel inside the component", () => {
   assert.match(APP, /const LOADING_TEXT = \/\^\(\?:loading\|creating\|saving\|publishing/);
   assert.match(APP, /if \(!isError && LOADING_TEXT\.test\(next\)\) \{/);
+  assert.match(APP, /node\.replaceChildren\(loadingNode\(next\)\)/);
   assert.doesNotMatch(APP, /textContent = "Loading[^"]*…"/);
-  assert.match(HTML, /\.mc-global-loading,\.mc-route-loading\{position:fixed/);
 });
 
-test("static app shows route transitions and a global request wheel", () => {
-  assert.match(APP, /function installGlobalLoadingIndicator\(\)/);
-  assert.match(APP, /window\.fetch = function \(\.\.\.args\)/);
-  assert.match(APP, /installGlobalLoadingIndicator\(\);/);
-  assert.match(APP, /function setRouteLoading\(title\)/);
-  assert.match(APP, /setRouteLoading\(view\.dataset\.title \|\| "page"\)/);
-  assert.match(APP, /requestAnimationFrame\(\(\) => setRouteLoading\(null\)\)/);
+test("floating global and route loading wheels are removed", () => {
+  assert.doesNotMatch(HTML, /\.mc-global-loading,\.mc-route-loading\{position:fixed/);
+  assert.doesNotMatch(APP, /function installGlobalLoadingIndicator\(\)/);
+  assert.doesNotMatch(APP, /function setRouteLoading\(title\)/);
+  assert.doesNotMatch(APP, /window\.fetch = function \(\.\.\.args\)/);
 });
 
 test("initial static placeholders already contain a wheel", () => {
@@ -82,18 +79,43 @@ test("initial static placeholders already contain a wheel", () => {
   }
 });
 
-test("Next.js root route fallback and global request wheel exist", () => {
+test("Next.js root route fallback remains in-page and no global request wheel", () => {
   const ROUTE = read("src/app/loading.tsx");
-  const GLOBAL = read("src/components/common/global-loading.tsx");
   const LAYOUT = read("src/app/layout.tsx");
   const API = read("src/lib/api.ts");
 
   assert.match(ROUTE, /export default function Loading\(\)/);
   assert.match(ROUTE, /<LoadingIndicator label="Loading page…" \/>/);
-  assert.match(GLOBAL, /"use client"/);
-  assert.match(GLOBAL, /mc:request-start/);
-  assert.match(GLOBAL, /<Spinner small \/>/);
-  assert.match(LAYOUT, /<GlobalLoading \/>/);
-  assert.match(API, /window\.dispatchEvent\(new Event\("mc:request-start"\)\)/);
-  assert.match(API, /window\.dispatchEvent\(new Event\("mc:request-end"\)\)/);
+  assert.doesNotMatch(LAYOUT, /<GlobalLoading \/>/);
+  assert.doesNotMatch(API, /mc:request-start/);
+  assert.doesNotMatch(API, /mc:request-end/);
+});
+
+test("staff directory shows spinner, retries failures, and only shows empty on success", () => {
+  assert.match(APP, /renderTableLoadingRow\(adminTbody, 5, "Loading staff accounts…"\)/);
+  assert.match(APP, /renderTableLoadingRow\(managerTbody, 4, "Loading staff accounts…"\)/);
+  assert.match(APP, /Could not load staff accounts/);
+  assert.match(APP, /renderTableErrorRow\(adminTbody, 5, message, "Retry"/);
+  assert.match(APP, /No staff accounts found\./);
+  assert.match(APP, /for \(let attempt = 0; attempt < 3; attempt \+= 1\)/);
+});
+
+test("manager sessions and dashboard sessions use paginated manager endpoint", () => {
+  assert.match(APP, /MC\.manageSessions\(/);
+  assert.match(APP, /loadManagerDashboardSessions/);
+  assert.match(APP, /renderManagerSessionsPagination/);
+  assert.match(APP, /"Loading today’s sessions…"/);
+  assert.match(APP, /No sessions scheduled for today\./);
+});
+
+test("staff and rooms have client-side pagination", () => {
+  assert.match(APP, /function renderStaffDirectory\(\)/);
+  assert.match(APP, /data-staff-pagination/);
+  assert.match(APP, /function renderAdminRooms\(\)/);
+  assert.match(APP, /data-rooms-pagination/);
+});
+
+test("doctor history defaults to 25 records per page", () => {
+  assert.match(APP, /state\.doctor\.historyPage && state\.doctor\.historyPage\.size\) \|\| 25/);
+  assert.match(APP, /state\.appointmentHistoryPage && state\.appointmentHistoryPage\.size\) \|\| 25/);
 });

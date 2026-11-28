@@ -232,6 +232,10 @@
       return request("sessions/search" + query(filters));
     },
 
+    manageSessions(filters) {
+      return request("sessions/manage" + query(filters));
+    },
+
     session(sessionId) {
       return request("sessions/" + encodeURIComponent(sessionId));
     },

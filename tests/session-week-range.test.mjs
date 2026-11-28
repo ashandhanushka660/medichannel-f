@@ -125,7 +125,8 @@ test("results are split into consecutive seven-day week chunks", () => {
 test("both dashboards request the range and render week separators", () => {
   assert.match(APP, /const requestFilters = \{[\s\S]{0,200}from: range\.from,\s*to: range\.to/);
   assert.match(APP, /MC\.sessions\(requestFilters\)/);
-  assert.match(APP, /MC\.sessions\(\{ from: range\.from, to: range\.to \}\)/);
+  assert.match(APP, /MC\.manageSessions\(\{/);
+  assert.match(APP, /from: range\.from,\s*to: range\.to,/);
   assert.match(APP, /sessionWeekChunks\(range\.from, range\.weeks\)/);
   assert.match(APP, /escapeHtml\(chunk\.label\)/);
   assert.match(APP, /event\.target\.id === "index-range"/);

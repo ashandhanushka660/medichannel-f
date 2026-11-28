@@ -10,9 +10,6 @@ body [hidden]{display:none!important}
 .mc-spinner{display:inline-block;flex:none;width:18px;height:18px;border:2px solid #d5e5ea;border-top-color:#22809a;border-radius:50%;animation:app-spin .8s linear infinite;vertical-align:middle}
 .mc-spinner-sm{width:14px;height:14px}
 @media(prefers-reduced-motion:reduce){.mc-spinner{animation:none}}
-.mc-global-loading,.mc-route-loading{position:fixed;z-index:900;display:inline-flex;align-items:center;gap:8px;max-width:calc(100% - 2rem);border:1px solid #d5e5ea;border-radius:999px;background:#fff;padding:8px 12px;color:#1F2933;font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(26,77,102,.16)}
-.mc-global-loading{right:16px;bottom:16px}
-.mc-route-loading{left:50%;top:16px;transform:translateX(-50%)}
 body:not([data-app-ready="true"])>section[data-view],
 body:not([data-app-ready="true"])>footer{display:none!important}
 body:not([data-app-ready="true"])>section[data-view="login"],

@@ -8,16 +8,9 @@ export class ApiError extends Error {
   }
 }
 
-/** Broadcast request activity so the shared wheel can cover every call. */
+/** Keep the fetch wrapper simple; components render their own loading states. */
 async function trackRequest<T>(task: () => Promise<T>): Promise<T> {
-  if (typeof window === "undefined") return task();
-
-  window.dispatchEvent(new Event("mc:request-start"));
-  try {
-    return await task();
-  } finally {
-    window.dispatchEvent(new Event("mc:request-end"));
-  }
+  return task();
 }
 
 export async function apiRequest<T>(

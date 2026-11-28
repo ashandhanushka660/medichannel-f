@@ -60,7 +60,7 @@ test("admin staff table exposes password reset for doctors and managers", () => 
   assert.match(APP, /closest\("\[data-reset-user\]"\)/);
   assert.match(APP, /openResetPassword\(resetUserBtn\.getAttribute\("data-reset-user"\)\)/);
   // The manager directory remains read-only.
-  assert.match(APP, /renderStaffRows\(managerTbody, false\)/);
+  assert.match(APP, /renderRows\(managerTbody, false\)/);
 });
 
 test("reset password dialog validates and posts through the staff API", () => {
@@ -224,9 +224,9 @@ test("the audit-log error row escapes the message before interpolation", () => {
 });
 
 test("manager table cells escape backend values, including queue numbers", () => {
-  assert.match(APP, /escapeHtml\(s\.queue\.nowServing\)/);
-  assert.match(APP, /escapeHtml\(s\.queue && s\.queue\.nextNumber/);
-  assert.match(APP, /Failed to load sessions: \$\{message\}/);
+  assert.match(APP, /escapeHtml\(queueNow\)/);
+  assert.match(APP, /escapeHtml\(queueNext != null \? queueNext : 1\)/);
+  assert.match(APP, /Failed to load sessions: " \+ \(err\.message \|\| "Unknown error"\)/);
 });
 
 test("manager notice save and action feedback is written to visible status regions", () => {
@@ -272,7 +272,7 @@ test("feedback list has its own heading for assistive technology", () => {
 test("dashboard failure path clears figures and reports a safe error", () => {
   const start = APP.indexOf("async function loadManagerDashboard");
   assert.ok(start > -1, "loadManagerDashboard is missing");
-  const block = APP.slice(start, start + 2400);
+  const block = APP.slice(start, start + 8000);
 
   // A failed report must not leave stale numbers or a fake zero behind.
   assert.match(block, /dashboardFetchedAt = 0/);

@@ -698,6 +698,20 @@
       receptionLoaded: false,
       receptionPage: 0,
       reviewsPage: 0,
+      sessionsPage: 0,
+      sessionsTotalPages: 1,
+      sessionsTotalElements: 0,
+      dashboardSessionsPage: 0,
+      dashboardSessionsTotalPages: 1,
+      dashboardSessionsTotalElements: 0,
+    },
+    staff: {
+      page: 0,
+      items: [],
+    },
+    adminRooms: {
+      page: 0,
+      items: [],
     },
   };
 
@@ -1194,56 +1208,8 @@
     if (changed && message) animateStateChange(node);
   }
 
-  // One small wheel for all requests in flight. It covers the gap before a
-  // page renders its own status (and background wake-up calls), so there is
-  // never a silent wait anywhere in the interface.
-  function installGlobalLoadingIndicator() {
-    if (typeof window === "undefined" || typeof window.fetch !== "function") {
-      return;
-    }
-    const indicator = el("div", "mc-global-loading");
-    indicator.setAttribute("role", "status");
-    indicator.setAttribute("aria-live", "polite");
-    indicator.hidden = true;
-    indicator.append(spinnerNode(true), el("span", "", "Loading…"));
-    document.body.appendChild(indicator);
-
-    const nativeFetch = window.fetch.bind(window);
-    let active = 0;
-    const sync = () => {
-      indicator.hidden = active === 0;
-    };
-
-    window.fetch = function (...args) {
-      active += 1;
-      sync();
-      return Promise.resolve(nativeFetch(...args)).finally(() => {
-        active = Math.max(0, active - 1);
-        sync();
-      });
-    };
-  }
-
-  // Page/interface transition wheel. It is shown as soon as the route
-  // changes and removed on the next frame, when the view's own loading
-  // statuses take over.
-  let routeLoadingNode = null;
-  function setRouteLoading(title) {
-    if (!routeLoadingNode) {
-      routeLoadingNode = el("div", "mc-route-loading");
-      routeLoadingNode.setAttribute("role", "status");
-      routeLoadingNode.setAttribute("aria-live", "polite");
-      routeLoadingNode.append(spinnerNode(), el("span", "mc-route-loading-label", "Loading…"));
-      document.body.appendChild(routeLoadingNode);
-    }
-    if (!title) {
-      routeLoadingNode.hidden = true;
-      return;
-    }
-    const label = routeLoadingNode.querySelector(".mc-route-loading-label");
-    if (label) label.textContent = "Opening " + title + "…";
-    routeLoadingNode.hidden = false;
-  }
+  // Loading feedback is rendered inside the component being loaded.
+  // Floating corner/top wheels are intentionally not used.
 
   // ---------------------------------------------------------------
   // Searchable dropdowns
@@ -2147,7 +2113,6 @@
     const changed = activeView !== targetId;
 
     if (changed) {
-      setRouteLoading(view.dataset.title || "page");
       if (activeView === "doctor" && state.doctor.pollTimer) {
         clearInterval(state.doctor.pollTimer);
         state.doctor.pollTimer = null;
@@ -2279,9 +2244,6 @@
 
     if (changed || settings.force) {
       enterView(targetId);
-    }
-    if (changed) {
-      requestAnimationFrame(() => setRouteLoading(null));
     }
   }
 
@@ -4058,100 +4020,19 @@
     }
   }
 
-  // Global notices button: a compact bell in every header opens the most
-  // recent hospital notices; "View all" jumps to the paginated notice page.
-  let noticesPopover = null;
-  let noticesNavWired = false;
-
-  function closeNoticesPopover() {
-    if (noticesPopover) {
-      noticesPopover.remove();
-      noticesPopover = null;
-    }
-  }
-
-  function renderNoticesPopover(popover, items, status) {
-    if (!popover) return;
-    if (status) status.remove();
-    const list = popover.querySelector("[data-notices-nav-list]");
-    if (!list) return;
-    list.replaceChildren();
-    const notices = (Array.isArray(items) ? items : []).slice(0, 3);
-    if (!notices.length) {
-      list.append(el("p", "text-sm text-slate2", "No notices published yet."));
+  // Global notices button: an elongated pill in every header that jumps
+  // straight to the hospital notices section. No dropdown/popover.
+  function scrollToPublicNotices() {
+    state.publicNoticesLoaded = false;
+    const scrollPanel = () => {
+      ensurePublicNoticesPanel()?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    if (activeView === "welcome") {
+      void loadPublicNotices({ force: true });
+      requestAnimationFrame(scrollPanel);
       return;
     }
-    notices.forEach((notice) => {
-      const item = el("button", "grid w-full gap-1 rounded-lg border border-line bg-snow p-3 text-left hover:bg-white");
-      item.type = "button";
-      item.append(
-        el("p", "text-sm font-semibold text-ink", notice.title || "Hospital notice"),
-        el("p", "line-clamp-2 text-xs leading-5 text-slate2", notice.body || ""),
-        el("p", "text-[11px] text-mute", formatNoticeDate(notice.publishedAt || notice.createdAt))
-      );
-      item.addEventListener("click", () => {
-        closeNoticesPopover();
-        location.hash = "welcome";
-        setTimeout(() => ensurePublicNoticesPanel()?.scrollIntoView({ block: "start" }), 160);
-      });
-      list.append(item);
-    });
-  }
-
-  function showNoticesPopover(button) {
-    closeNoticesPopover();
-    const rect = button.getBoundingClientRect();
-    const popover = el(
-      "div",
-      "fixed z-[70] grid w-[min(22rem,calc(100vw-2rem))] gap-2 rounded-xl border border-line bg-white p-3 shadow-xl"
-    );
-    popover.setAttribute("role", "dialog");
-    popover.setAttribute("aria-label", "Recent hospital notices");
-    popover.style.top = Math.min(rect.bottom + 8, window.innerHeight - 320) + "px";
-    popover.style.left = Math.max(12, Math.min(rect.left, window.innerWidth - 380)) + "px";
-    popover.append(
-      el("p", "text-xs font-bold uppercase tracking-[0.16em] text-brand", "Hospital notices")
-    );
-    const list = el("div", "grid gap-2");
-    list.dataset.noticesNavList = "";
-    popover.append(list);
-    const loading = el("p", "text-sm text-slate2");
-    setLoadingStatus(loading, "Loading notices…");
-    list.append(loading);
-    const viewAll = el(
-      "button",
-      "justify-self-end rounded-lg bg-brand px-3 py-1.5 text-xs font-semibold text-white",
-      "View all notices →"
-    );
-    viewAll.type = "button";
-    viewAll.addEventListener("click", () => {
-      closeNoticesPopover();
-      state.publicNoticesLoaded = false;
-      location.hash = "welcome";
-      setTimeout(() => {
-        void loadPublicNotices({ force: true });
-        ensurePublicNoticesPanel()?.scrollIntoView({ block: "start" });
-      }, 160);
-    });
-    popover.append(viewAll);
-    document.body.append(popover);
-    noticesPopover = popover;
-
-    (async () => {
-      try {
-        const notices = await MC.notices();
-        state.noticesNavItems = Array.isArray(notices)
-          ? notices.filter((notice) => !isHiddenPublicNotice(notice))
-          : [];
-        if (noticesPopover === popover) {
-          renderNoticesPopover(popover, state.noticesNavItems, loading);
-        }
-      } catch {
-        if (noticesPopover === popover) {
-          renderNoticesPopover(popover, [], loading);
-        }
-      }
-    })();
+    location.hash = "notices";
   }
 
   function ensureNoticesNav() {
@@ -4160,39 +4041,22 @@
       if (!header || header.querySelector("[data-notices-nav]")) return;
       const button = el(
         "button",
-        "inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1 text-sm font-semibold text-brand shadow-sm hover:bg-snow",
-        "🔔 Notices"
+        "inline-flex min-h-9 min-w-[140px] items-center justify-center gap-2 rounded-full border border-brand/20 bg-brand/5 px-5 py-1.5 text-sm font-semibold text-brand shadow-sm transition hover:bg-brand hover:text-white hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
       );
       button.type = "button";
       button.dataset.noticesNav = "";
-      button.setAttribute("aria-haspopup", "dialog");
+      button.setAttribute("aria-label", "Jump to hospital notices");
+      button.append(
+        el("span", "", "🔔"),
+        el("span", "tracking-wide", "Notices")
+      );
       button.addEventListener("click", (event) => {
+        event.preventDefault();
         event.stopPropagation();
-        if (noticesPopover) {
-          closeNoticesPopover();
-          return;
-        }
-        showNoticesPopover(button);
+        scrollToPublicNotices();
       });
       header.insertBefore(button, header.children[1] || null);
     });
-
-    if (noticesNavWired) return;
-    noticesNavWired = true;
-    document.addEventListener("click", (event) => {
-      if (
-        noticesPopover &&
-        event.target instanceof Element &&
-        !noticesPopover.contains(event.target) &&
-        !event.target.closest("[data-notices-nav]")
-      ) {
-        closeNoticesPopover();
-      }
-    });
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeNoticesPopover();
-    });
-    window.addEventListener("resize", closeNoticesPopover);
   }
 
   // ---------------------------------------------------------------
@@ -5548,7 +5412,7 @@
     const tbody = document.querySelector("[data-appointments-list]");
     const empty = document.querySelector("[data-appointments-empty]");
     const requestedSize =
-      (state.appointmentHistoryPage && state.appointmentHistoryPage.size) || 20;
+      (state.appointmentHistoryPage && state.appointmentHistoryPage.size) || 25;
 
     if (status) {
       status.hidden = false;
@@ -7237,7 +7101,7 @@
     const empty = document.querySelector("[data-doctor-history-empty]");
     const filterSelect = $("doctor-history-status-filter");
     const requestedStatus = (filterSelect && filterSelect.value) || "";
-    const requestedSize = (state.doctor.historyPage && state.doctor.historyPage.size) || 20;
+    const requestedSize = (state.doctor.historyPage && state.doctor.historyPage.size) || 25;
 
     if (status) {
       status.classList.remove("hidden", "text-bad");
@@ -9618,120 +9482,186 @@
   const staffDirectory = new Map();
   let staffDoctorProfiles = new Map();
 
-  async function loadStaffAccounts() {
+  function staffDisplayName(member) {
+    const safeEmail = typeof member?.email === "string" ? member.email : "";
+    const fallback = titleCase(
+      safeEmail.split("@")[0].replace(/[._0-9]/g, " ").trim()
+    ) || "Staff member";
+    if (member?.role === "DOCTOR") {
+      const profile = member.doctorId ? staffDoctorProfiles.get(member.doctorId) : null;
+      if (profile) return "Dr. " + profile.firstName + " " + profile.lastName;
+      return "Dr. " + fallback;
+    }
+    if (member?.role === "MANAGER") return fallback + " (Manager)";
+    if (member?.role === "ADMIN") return fallback + " (Admin)";
+    return safeEmail || fallback;
+  }
+
+  function renderStaffDirectory() {
     const adminTbody = document.querySelector("[data-staff-tbody]");
     const managerTbody = document.querySelector("[data-manager-staff-tbody]");
     if (!adminTbody && !managerTbody) return;
 
-    try {
-      const [usersResp, doctorsResp] = await Promise.allSettled([
-        typeof MC.adminUsers === "function" ? MC.adminUsers() : (MC.request ? MC.request("admin/users") : Promise.resolve([])),
-        typeof MC.doctors === "function" ? MC.doctors() : (MC.request ? MC.request("doctors") : Promise.resolve([]))
-      ]);
+    const staffList = Array.isArray(state.staff.items) ? state.staff.items : [];
+    const pageSize = 25;
+    const totalPages = Math.max(1, Math.ceil(staffList.length / pageSize));
+    const page = Math.min(Math.max(Number(state.staff.page) || 0, 0), totalPages - 1);
+    state.staff.page = page;
+    const visible = staffList.slice(page * pageSize, (page + 1) * pageSize);
 
-      const users = (usersResp.status === "fulfilled" && Array.isArray(usersResp.value))
-        ? usersResp.value
-        : [];
-      const doctors = (doctorsResp.status === "fulfilled" && Array.isArray(doctorsResp.value))
-        ? doctorsResp.value
-        : [];
+    function renderRows(tbody, isActionable) {
+      if (!tbody) return;
+      tbody.replaceChildren();
+      const colspan = isActionable ? 5 : 4;
 
-      staffDirectory.clear();
-      staffDoctorProfiles = new Map(
-        doctors.map((doctor) => [doctor.doctorId, doctor])
-      );
-
-      const staffList = users.filter((u) => ["DOCTOR", "MANAGER", "ADMIN"].includes(u.role));
-
-      function displayNameFor(member) {
-        if (member.role === "DOCTOR") {
-          const profile = member.doctorId
-            ? staffDoctorProfiles.get(member.doctorId)
-            : null;
-          if (profile) return "Dr. " + profile.firstName + " " + profile.lastName;
-          return "Dr. " + titleCase(
-            member.email.split("@")[0].replace(/[._0-9]/g, " ").trim()
-          );
-        }
-        if (member.role === "MANAGER") {
-          return titleCase(
-            member.email.split("@")[0].replace(/[._0-9]/g, " ").trim()
-          ) + " (Manager)";
-        }
-        if (member.role === "ADMIN") {
-          return titleCase(
-            member.email.split("@")[0].replace(/[._0-9]/g, " ").trim()
-          ) + " (Admin)";
-        }
-        return member.email;
+      if (!staffList.length) {
+        const tr = el("tr");
+        const td = el("td", "text-center py-4 text-mute", "No staff accounts found.");
+        td.colSpan = colspan;
+        tr.append(td);
+        tbody.append(tr);
+        return;
       }
 
-      function renderStaffRows(tbody, isActionable) {
-        if (!tbody) return;
-        tbody.replaceChildren();
+      visible.forEach((member) => {
+        if (!member || !member.userId) return;
+        staffDirectory.set(member.userId, member);
+        const tr = el("tr");
+        const displayName = staffDisplayName(member);
+        const roleBadge = member.role === "DOCTOR"
+          ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-teal-50 text-teal-900 border-teal-200">Doctor</span>'
+          : member.role === "MANAGER"
+          ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-yellow-100 text-yellow-900 border-yellow-200">Manager</span>'
+          : '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-red-100 text-red-900 border-red-200">Admin</span>';
+        const isActive = member.accountStatus === "ACTIVE";
+        const isDeleted = member.accountStatus === "DELETED";
+        const isSelf = Boolean(S && S.email && S.email === member.email);
+        const statusBadge = isActive
+          ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-green-50 text-green-800 border-green-200">Active</span>'
+          : '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-orange-50 text-orange-800 border-orange-200">' + escapeHtml(member.accountStatus || "Unknown") + '</span>';
 
-        if (!staffList.length) {
-          const tr = el("tr");
-          tr.innerHTML = `<td colspan="${isActionable ? 5 : 4}" class="text-center py-4 text-mute">No staff accounts found.</td>`;
-          tbody.append(tr);
-          return;
+        let actionHtml = "";
+        if (isActionable) {
+          const editBtn = isDeleted
+            ? ""
+            : `<button type="button" data-edit-user="${escapeHtml(member.userId)}" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow hover:text-ink min-h-8 px-2.5 py-1 text-xs">Edit</button>`;
+          const toggleBtn = (isDeleted || isSelf)
+            ? ""
+            : isActive
+              ? `<button type="button" data-toggle-user="${escapeHtml(member.userId)}" data-action="suspend" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow hover:text-ink min-h-8 px-2.5 py-1 text-xs">Deactivate</button>`
+              : `<button type="button" data-toggle-user="${escapeHtml(member.userId)}" data-action="activate" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-brand border-brand text-white hover:bg-brand-d min-h-8 px-2.5 py-1 text-xs">Activate</button>`;
+          const canResetPassword = member.role === "DOCTOR" || member.role === "MANAGER";
+          const resetBtn = (isDeleted || isSelf || !canResetPassword)
+            ? ""
+            : `<button type="button" data-reset-user="${escapeHtml(member.userId)}" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow hover:text-ink min-h-8 px-2.5 py-1 text-xs">Reset password</button>`;
+          const deleteBtn = (isDeleted || isSelf)
+            ? ""
+            : `<button type="button" data-delete-user="${escapeHtml(member.userId)}" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100 min-h-8 px-2.5 py-1 text-xs">Delete</button>`;
+          actionHtml = `<td data-label="Actions"><div class="flex flex-wrap gap-1.5">${editBtn}${toggleBtn}${resetBtn}${deleteBtn}</div></td>`;
         }
 
-        staffList.forEach((member) => {
-          staffDirectory.set(member.userId, member);
-          const tr = el("tr");
-          const displayName = displayNameFor(member);
-
-          const roleBadge = member.role === "DOCTOR"
-            ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-teal-50 text-teal-900 border-teal-200">Doctor</span>'
-            : member.role === "MANAGER"
-            ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-yellow-100 text-yellow-900 border-yellow-200">Manager</span>'
-            : '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-red-100 text-red-900 border-red-200">Admin</span>';
-
-          const isActive = member.accountStatus === "ACTIVE";
-          const isDeleted = member.accountStatus === "DELETED";
-          const isSelf = Boolean(S && S.email && S.email === member.email);
-          const statusBadge = isActive
-            ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-green-50 text-green-800 border-green-200">Active</span>'
-            : '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-orange-50 text-orange-800 border-orange-200">' + escapeHtml(member.accountStatus) + '</span>';
-
-          let actionHtml = "";
-          if (isActionable) {
-            const editBtn = isDeleted
-              ? ""
-              : `<button type="button" data-edit-user="${escapeHtml(member.userId)}" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow hover:text-ink min-h-8 px-2.5 py-1 text-xs">Edit</button>`;
-            const toggleBtn = (isDeleted || isSelf)
-              ? ""
-              : isActive
-                ? `<button type="button" data-toggle-user="${escapeHtml(member.userId)}" data-action="suspend" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow hover:text-ink min-h-8 px-2.5 py-1 text-xs">Deactivate</button>`
-                : `<button type="button" data-toggle-user="${escapeHtml(member.userId)}" data-action="activate" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-brand border-brand text-white hover:bg-brand-d min-h-8 px-2.5 py-1 text-xs">Activate</button>`;
-            const canResetPassword =
-              member.role === "DOCTOR" || member.role === "MANAGER";
-            const resetBtn = (isDeleted || isSelf || !canResetPassword)
-              ? ""
-              : `<button type="button" data-reset-user="${escapeHtml(member.userId)}" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow hover:text-ink min-h-8 px-2.5 py-1 text-xs">Reset password</button>`;
-            const deleteBtn = (isDeleted || isSelf)
-              ? ""
-              : `<button type="button" data-delete-user="${escapeHtml(member.userId)}" class="inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100 min-h-8 px-2.5 py-1 text-xs">Delete</button>`;
-            actionHtml = `<td data-label="Actions"><div class="flex flex-wrap gap-1.5">${editBtn}${toggleBtn}${resetBtn}${deleteBtn}</div></td>`;
-          }
-
-          tr.innerHTML = `
-            <td data-label="Name" class="font-semibold text-ink">${escapeHtml(displayName)}</td>
-            <td data-label="Email" class="text-slate2">${escapeHtml(member.email)}</td>
-            <td data-label="Role">${roleBadge}</td>
-            <td data-label="Status">${statusBadge}</td>
-            ${actionHtml}
-          `;
-          tbody.append(tr);
-        });
-      }
-
-      renderStaffRows(adminTbody, true);
-      renderStaffRows(managerTbody, false);
-    } catch (err) {
-      console.warn("Could not load staff accounts:", err);
+        tr.innerHTML = `
+          <td data-label="Name" class="font-semibold text-ink">${escapeHtml(displayName)}</td>
+          <td data-label="Email" class="text-slate2">${escapeHtml(member.email || "—")}</td>
+          <td data-label="Role">${roleBadge}</td>
+          <td data-label="Status">${statusBadge}</td>
+          ${actionHtml}
+        `;
+        tbody.append(tr);
+      });
     }
+
+    renderRows(adminTbody, true);
+    renderRows(managerTbody, false);
+
+    [adminTbody, managerTbody].forEach((tbody) => {
+      if (!tbody) return;
+      const table = tbody.closest("table");
+      const wrap = table ? table.parentElement : tbody.parentElement;
+      const host = wrap && wrap.classList.contains("overflow-x-auto") ? wrap.parentElement : wrap;
+      if (!host) return;
+      const key = tbody.dataset.staffTbody !== undefined ? "admin-staff" : "manager-staff";
+      let nav = host.querySelector("[data-staff-pagination='" + key + "']");
+      if (staffList.length <= pageSize) {
+        if (nav) nav.remove();
+        return;
+      }
+      const nextNav = paginationBar(page, totalPages, "Staff accounts", (nextPage) => {
+        state.staff.page = nextPage;
+        renderStaffDirectory();
+      }, "staff");
+      nextNav.dataset.staffPagination = key;
+      if (nav) nav.replaceWith(nextNav);
+      else if (wrap && wrap.classList.contains("overflow-x-auto")) wrap.insertAdjacentElement("afterend", nextNav);
+      else host.append(nextNav);
+    });
+  }
+
+  async function loadStaffAccounts(options) {
+    const settings = options || {};
+    const adminTbody = document.querySelector("[data-staff-tbody]");
+    const managerTbody = document.querySelector("[data-manager-staff-tbody]");
+    if (!adminTbody && !managerTbody) return;
+
+    if (Number.isInteger(settings.page) && settings.page >= 0) {
+      state.staff.page = settings.page;
+    }
+
+    renderTableLoadingRow(adminTbody, 5, "Loading staff accounts…");
+    renderTableLoadingRow(managerTbody, 4, "Loading staff accounts…");
+
+    const transient = (err) => {
+      const status = Number(err?.status);
+      if (status === 401 || status === 502 || status === 503 || status === 504) return true;
+      const msg = String(err?.message || "").toLowerCase();
+      return msg.includes("timed out") || msg.includes("unable to reach") || msg.includes("network") || msg.includes("failed to fetch");
+    };
+
+    let lastError = null;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        if (attempt > 0 && typeof wakeBackend === "function") {
+          void wakeBackend();
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1200));
+        }
+
+        const [usersResp, doctorsResp] = await Promise.allSettled([
+          typeof MC.adminUsers === "function" ? MC.adminUsers() : MC.request("admin/users"),
+          typeof MC.doctors === "function" ? MC.doctors() : MC.request("doctors")
+        ]);
+
+        if (usersResp.status !== "fulfilled" || !Array.isArray(usersResp.value)) {
+          throw usersResp.reason || new Error("Invalid staff response.");
+        }
+
+        const users = usersResp.value;
+        const doctors = (doctorsResp.status === "fulfilled" && Array.isArray(doctorsResp.value))
+          ? doctorsResp.value
+          : [];
+
+        staffDirectory.clear();
+        staffDoctorProfiles = new Map(
+          doctors.filter((d) => d && d.doctorId).map((doctor) => [doctor.doctorId, doctor])
+        );
+
+        state.staff.items = users.filter((u) => u && ["DOCTOR", "MANAGER", "ADMIN"].includes(u.role));
+        renderStaffDirectory();
+        return;
+      } catch (err) {
+        lastError = err;
+        console.warn("Could not load staff accounts (attempt " + (attempt + 1) + "):", err);
+        if (attempt < 2 && transient(err)) {
+          renderTableLoadingRow(adminTbody, 5, "Loading staff accounts…");
+          renderTableLoadingRow(managerTbody, 4, "Loading staff accounts…");
+          continue;
+        }
+        break;
+      }
+    }
+
+    const message = "Could not load staff accounts. " + (lastError?.message || "Please try again.");
+    renderTableErrorRow(adminTbody, 5, message, "Retry", () => loadStaffAccounts({ force: true }));
+    renderTableErrorRow(managerTbody, 4, message, "Retry", () => loadStaffAccounts({ force: true }));
   }
 
   function openEditAccount(userId) {
@@ -10124,38 +10054,74 @@
     }
   }
 
-  async function loadAdminRooms() {
+  function renderAdminRooms() {
     const tbody = document.querySelector("[data-admin-rooms-tbody]");
     if (!tbody) return;
+    const items = Array.isArray(state.adminRooms.items) ? state.adminRooms.items : [];
+    const pageSize = 25;
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const page = Math.min(Math.max(Number(state.adminRooms.page) || 0, 0), totalPages - 1);
+    state.adminRooms.page = page;
+    const visible = items.slice(page * pageSize, (page + 1) * pageSize);
 
-    try {
-      const rooms = await MC.rooms();
-      tbody.replaceChildren();
-
-      if (!Array.isArray(rooms) || !rooms.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-mute">No consultation rooms found.</td></tr>';
-        return;
-      }
-
-      rooms.forEach((r) => {
+    tbody.replaceChildren();
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-mute">No consultation rooms found.</td></tr>';
+    } else {
+      visible.forEach((r) => {
+        if (!r) return;
         const tr = el("tr");
         const typeBadge = (r.roomType === "PROCEDURE")
           ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-amber-50 text-amber-800 border-amber-200">Procedure</span>'
           : (r.roomType === "OTHER")
           ? '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-purple-50 text-purple-800 border-purple-200">Other</span>'
           : '<span class="inline-block px-2 py-0.5 border rounded-full text-[11px] leading-[14px] font-semibold tracking-wider uppercase whitespace-nowrap bg-sky-50 text-sky-800 border-sky-200">Consultation</span>';
-
         tr.innerHTML =
-          '<td data-label="Room No."><b>' + escapeHtml(r.roomNumber) + '</b></td>' +
+          '<td data-label="Room No."><b>' + escapeHtml(r.roomNumber || "—") + '</b></td>' +
           '<td data-label="Name">' + escapeHtml(r.name || "—") + '</td>' +
           '<td data-label="Location">' + escapeHtml(r.location || "Hospital Main Building") + '</td>' +
           '<td data-label="Type">' + typeBadge + '</td>' +
           '<td data-label="Capacity">' + (Number(r.capacity) || 1) + '</td>';
         tbody.append(tr);
       });
+    }
+
+    const table = tbody.closest("table");
+    const wrap = table ? table.parentElement : tbody.parentElement;
+    const host = wrap && wrap.classList.contains("overflow-x-auto") ? wrap.parentElement : wrap;
+    if (host) {
+      let nav = host.querySelector("[data-rooms-pagination]");
+      if (items.length <= pageSize) {
+        if (nav) nav.remove();
+      } else {
+        const nextNav = paginationBar(page, totalPages, "Rooms", (nextPage) => {
+          state.adminRooms.page = nextPage;
+          renderAdminRooms();
+        }, "rooms");
+        nextNav.dataset.roomsPagination = "true";
+        if (nav) nav.replaceWith(nextNav);
+        else if (wrap && wrap.classList.contains("overflow-x-auto")) wrap.insertAdjacentElement("afterend", nextNav);
+        else host.append(nextNav);
+      }
+    }
+  }
+
+  async function loadAdminRooms(options) {
+    const settings = options || {};
+    const tbody = document.querySelector("[data-admin-rooms-tbody]");
+    if (!tbody) return;
+    if (Number.isInteger(settings.page) && settings.page >= 0) {
+      state.adminRooms.page = settings.page;
+    }
+    renderTableLoadingRow(tbody, 5, "Loading rooms…");
+
+    try {
+      const rooms = await MC.rooms();
+      state.adminRooms.items = Array.isArray(rooms) ? rooms : [];
+      renderAdminRooms();
     } catch (err) {
       console.warn("Could not load admin rooms:", err);
-      tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-bad">Failed to load rooms.</td></tr>';
+      renderTableErrorRow(tbody, 5, "Failed to load rooms. " + (err.message || ""), "Retry", () => loadAdminRooms({ force: true }));
     }
   }
 
@@ -10249,10 +10215,169 @@
     }
   }
 
-  async function loadManagerSessions() {
+  function managerSessionQueueBadge(session) {
+    const queueNow = session.nowServing != null ? session.nowServing : session.queue?.nowServing;
+    const queueNext = session.nextNumber != null ? session.nextNumber : session.queue?.nextNumber;
+    if (queueNow != null) {
+      return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 shadow-xs"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>Now serving #${escapeHtml(queueNow)}</span>`;
+    }
+    if (session.status === "IN_PROGRESS") {
+      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-200">In queue: #${escapeHtml(queueNext != null ? queueNext : 1)}</span>`;
+    }
+    if (session.status === "OPEN" || session.status === "SCHEDULED") {
+      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200">Starts at #${escapeHtml(queueNext != null ? queueNext : 1)}</span>`;
+    }
+    if (session.status === "COMPLETED") {
+      return `<span class="text-xs text-slate2 font-medium">Completed</span>`;
+    }
+    if (session.status === "CANCELLED") {
+      return `<span class="text-xs text-rose-500 font-medium">Cancelled</span>`;
+    }
+    return '<span class="text-xs text-mute font-medium">—</span>';
+  }
+
+  function renderManagerSessionRow(session) {
+    const s = session || {};
+    const tr = document.createElement("tr");
+    const statusClass = {
+      OPEN: "bg-emerald-100 text-emerald-800",
+      SCHEDULED: "bg-blue-100 text-blue-800",
+      IN_PROGRESS: "bg-purple-100 text-purple-800",
+      COMPLETED: "bg-slate-100 text-slate-800",
+      CANCELLED: "bg-rose-100 text-rose-800",
+    }[s.status] || "bg-gray-100 text-gray-800";
+
+    const typeBadge = s.consultationType === "ONLINE"
+      ? '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-sky-100 text-sky-800">ONLINE</span>'
+      : '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800">PHYSICAL</span>';
+
+    const canCancel = s.status === "OPEN" || s.status === "SCHEDULED";
+    const sessionId = s.sessionId || s.id;
+    const queueBadge = managerSessionQueueBadge(s);
+
+    tr.innerHTML = `
+      <td data-label="Doctor">
+        <div class="font-semibold text-ink">${s.doctorName ? "Dr. " + escapeHtml(s.doctorName) : "Doctor"}</div>
+        <div class="text-xs text-mute">${escapeHtml(s.specialisation || "General")}</div>
+      </td>
+      <td data-label="Date & Time">
+        <div class="text-sm font-medium">${escapeHtml(s.sessionDate || "—")}</div>
+        <div class="text-xs text-slate2">${escapeHtml((s.startTime || "").slice(0, 5))} - ${escapeHtml((s.endTime || "").slice(0, 5))}${s.delayMinutes ? ` <span class="text-peach font-bold">(+${escapeHtml(s.delayMinutes)}m delay)</span>` : ""}</div>
+      </td>
+      <td data-label="Type">${typeBadge}</td>
+      <td data-label="Room">
+        <span class="text-sm font-medium text-slate2">${escapeHtml(s.roomNumber || (s.consultationType === "ONLINE" ? "Online Room" : "—"))}</span>
+      </td>
+      <td data-label="Current Queue #">
+        ${queueBadge}
+      </td>
+      <td data-label="Spots" class="text-right">
+        <span class="font-bold text-brand">${s.remainingAppointments != null ? escapeHtml(s.remainingAppointments) : "—"}</span>
+        <span class="text-xs text-mute">/ ${escapeHtml(s.maxAppointments || "—")}</span>
+      </td>
+      <td data-label="Status">
+        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${statusClass}">${escapeHtml(s.status)}</span>
+      </td>
+      <td data-label="Actions">
+        <div class="flex items-center gap-1.5 justify-end">
+          ${canCancel ? `
+            <button type="button" data-delay-session="${escapeHtml(sessionId)}" class="inline-flex items-center gap-1 border rounded-lg font-semibold cursor-pointer bg-white border-line text-amber-700 hover:bg-amber-50 px-2 py-1 text-xs" title="Enter a custom delay in minutes">⏱ Delay</button>
+            <button type="button" data-cancel-session="${escapeHtml(sessionId)}" class="inline-flex items-center gap-1 border rounded-lg font-semibold cursor-pointer bg-white border-rose-200 text-rose-600 hover:bg-rose-50 px-2 py-1 text-xs" title="Cancel session">Cancel</button>
+          ` : '<span class="text-xs text-mute">—</span>'}
+        </div>
+      </td>
+    `;
+    return tr;
+  }
+
+  function renderTableLoadingRow(tbody, colspan, message) {
+    if (!tbody) return;
+    tbody.replaceChildren();
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = colspan;
+    td.className = "text-center py-6 text-mute";
+    td.append(loadingNode(message || "Loading…"));
+    tr.append(td);
+    tbody.append(tr);
+  }
+
+  function renderTableErrorRow(tbody, colspan, message, retryLabel, retryHandler) {
+    if (!tbody) return;
+    tbody.replaceChildren();
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = colspan;
+    td.className = "text-center py-6";
+    const wrap = el("div", "inline-flex flex-col items-center gap-2");
+    wrap.append(el("p", "text-sm text-rose-600 font-medium", message || "Failed to load."));
+    const btn = el("button", "inline-flex items-center gap-1.5 border rounded-lg font-semibold cursor-pointer bg-white border-line text-slate2 hover:bg-snow min-h-9 px-3 py-1.5 text-xs", retryLabel || "Retry");
+    btn.type = "button";
+    btn.addEventListener("click", () => { void retryHandler(); });
+    wrap.append(btn);
+    td.append(wrap);
+    tr.append(td);
+    tbody.append(tr);
+  }
+
+  function renderManagerSessionsPagination(containerSelector, page, totalPages, totalElements, onPage) {
+    const tbody = document.querySelector(containerSelector);
+    if (!tbody) return;
+    const table = tbody.closest("table");
+    const wrap = table ? table.parentElement : tbody.parentElement;
+    const host = wrap && wrap.classList.contains("overflow-x-auto") ? wrap.parentElement : wrap;
+    if (!host) return;
+    let nav = host.querySelector("[data-managed-pagination='" + containerSelector + "']");
+    if (totalElements <= 25 || totalPages <= 1) {
+      if (nav) nav.remove();
+      return;
+    }
+    const nextNav = paginationBar(page, totalPages, "Sessions", onPage, "managed-sessions");
+    nextNav.dataset.managedPagination = containerSelector;
+    if (nav) nav.replaceWith(nextNav);
+    else if (wrap && wrap.classList.contains("overflow-x-auto")) wrap.insertAdjacentElement("afterend", nextNav);
+    else host.append(nextNav);
+  }
+
+  function renderManagerSessionRows(tbody, sessions, range) {
+    if (!tbody) return;
+    tbody.replaceChildren();
+    if (!Array.isArray(sessions) || !sessions.length) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = '<td colspan="8" class="text-center py-6 text-mute">No hospital sessions scheduled in this period.</td>';
+      tbody.append(tr);
+      return;
+    }
+    const groupedIds = new Set();
+    sessionWeekChunks(range.from, range.weeks).forEach((chunk) => {
+      const group = sessions.filter((s) => {
+        const date = String(s.sessionDate || "");
+        return date >= chunk.from && date <= chunk.to;
+      });
+      if (!group.length) return;
+      const header = document.createElement("tr");
+      header.innerHTML =
+        '<td colspan="8" class="bg-snow px-3 py-2 text-xs font-bold uppercase tracking-wider text-brand">' +
+        escapeHtml(chunk.label) +
+        " · " +
+        group.length +
+        (group.length === 1 ? " session" : " sessions") +
+        "</td>";
+      tbody.append(header);
+      group.forEach((s) => {
+        groupedIds.add(s.sessionId || s.id);
+        tbody.append(renderManagerSessionRow(s));
+      });
+    });
+    sessions
+      .filter((s) => !groupedIds.has(s.sessionId || s.id))
+      .forEach((s) => tbody.append(renderManagerSessionRow(s)));
+  }
+
+  async function loadManagerSessions(options) {
+    const settings = options || {};
     const tbody = document.querySelector("[data-manager-sessions-tbody]");
-    const dashTbody = document.querySelector("[data-manager-dashboard-sessions-tbody]");
-    if (!tbody && !dashTbody) return;
+    if (!tbody) return;
 
     populateSessionRangeSelects();
     const dateInput = $("manager-session-date");
@@ -10274,151 +10399,104 @@
         ", shown week by week";
     }
 
-    // The stat cards are authoritative backend aggregates, not public-feed
-    // approximations. Load them independently of the session table.
+    if (Number.isInteger(settings.page) && settings.page >= 0) {
+      state.manager.sessionsPage = settings.page;
+    }
+
     void loadManagerDashboard();
 
+    renderTableLoadingRow(tbody, 8, "Loading sessions…");
     try {
-      const sessions = await MC.sessions({ from: range.from, to: range.to });
-      if (!Array.isArray(sessions) || sessions.length === 0) {
-        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-mute">No hospital sessions scheduled in this period.</td></tr>';
-        if (dashTbody) dashTbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-mute">No sessions scheduled for today.</td></tr>';
-        return;
-      }
-
-      // Queue summaries come from the single public directory request. The
-      // previous per-session protected calls produced one 401 per row and
-      // overwhelmed the backend on every manager page load.
-      if (!Array.isArray(state.directory.items) || state.directory.items.length === 0) {
-        await loadDoctorDirectory({ silent: true });
-      }
-      const queuesBySession = new Map();
-      (state.directory.items || []).forEach((doctor) => {
-        if (!doctor || !doctor.sessionId) return;
-        const summary = {
-          nowServing: doctor.nowServing,
-          nextNumber: doctor.nextNumber,
-          remainingAppointments: doctor.remainingAppointments,
-          maxAppointments: doctor.maxAppointments,
-        };
-        queuesBySession.set(doctor.sessionId, summary);
+      const payload = await MC.manageSessions({
+        from: range.from,
+        to: range.to,
+        page: state.manager.sessionsPage || 0,
+        size: 25,
       });
-      sessions.forEach((s) => {
-        s.queue = queuesBySession.get(s.sessionId) || null;
-      });
-
-      // Calculate Manager Dashboard Stats
-      const today = todayISO();
-      const todaySessions = sessions.filter((s) => s.sessionDate === today);
-
-      function renderRow(s) {
-        const tr = document.createElement("tr");
-        const statusClass = {
-          OPEN: "bg-emerald-100 text-emerald-800",
-          SCHEDULED: "bg-blue-100 text-blue-800",
-          IN_PROGRESS: "bg-purple-100 text-purple-800",
-          COMPLETED: "bg-slate-100 text-slate-800",
-          CANCELLED: "bg-rose-100 text-rose-800",
-        }[s.status] || "bg-gray-100 text-gray-800";
-
-        const typeBadge = s.consultationType === "ONLINE"
-          ? '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-sky-100 text-sky-800">ONLINE</span>'
-          : '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800">PHYSICAL</span>';
-
-        const canCancel = s.status === "OPEN" || s.status === "SCHEDULED";
-        const sessionId = s.sessionId || s.id;
-
-        let queueBadge = '<span class="text-xs text-mute font-medium">—</span>';
-        if (s.queue && s.queue.nowServing != null) {
-          queueBadge = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 shadow-xs"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>Now serving #${escapeHtml(s.queue.nowServing)}</span>`;
-        } else if (s.status === "IN_PROGRESS") {
-          queueBadge = `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-200">In queue: #${escapeHtml(s.queue && s.queue.nextNumber ? s.queue.nextNumber : 1)}</span>`;
-        } else if (s.status === "OPEN" || s.status === "SCHEDULED") {
-          queueBadge = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200">Starts at #${escapeHtml(s.queue && s.queue.nextNumber ? s.queue.nextNumber : 1)}</span>`;
-        } else if (s.status === "COMPLETED") {
-          queueBadge = `<span class="text-xs text-slate2 font-medium">Completed</span>`;
-        } else if (s.status === "CANCELLED") {
-          queueBadge = `<span class="text-xs text-rose-500 font-medium">Cancelled</span>`;
-        }
-
-        tr.innerHTML = `
-          <td data-label="Doctor">
-            <div class="font-semibold text-ink">${s.doctorName ? "Dr. " + escapeHtml(s.doctorName) : "Doctor"}</div>
-            <div class="text-xs text-mute">${escapeHtml(s.specialisation || "General")}</div>
-          </td>
-          <td data-label="Date & Time">
-            <div class="text-sm font-medium">${escapeHtml(s.sessionDate || "—")}</div>
-            <div class="text-xs text-slate2">${escapeHtml((s.startTime || "").slice(0, 5))} - ${escapeHtml((s.endTime || "").slice(0, 5))}${s.delayMinutes ? ` <span class="text-peach font-bold">(+${escapeHtml(s.delayMinutes)}m delay)</span>` : ""}</div>
-          </td>
-          <td data-label="Type">${typeBadge}</td>
-          <td data-label="Room">
-            <span class="text-sm font-medium text-slate2">${escapeHtml(s.roomNumber || (s.consultationType === "ONLINE" ? "Online Room" : "—"))}</span>
-          </td>
-          <td data-label="Current Queue #">
-            ${queueBadge}
-          </td>
-          <td data-label="Spots" class="text-right">
-            <span class="font-bold text-brand">${s.remainingAppointments != null ? escapeHtml(s.remainingAppointments) : "—"}</span>
-            <span class="text-xs text-mute">/ ${escapeHtml(s.maxAppointments || "—")}</span>
-          </td>
-          <td data-label="Status">
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${statusClass}">${escapeHtml(s.status)}</span>
-          </td>
-          <td data-label="Actions">
-            <div class="flex items-center gap-1.5 justify-end">
-              ${canCancel ? `
-                <button type="button" data-delay-session="${escapeHtml(sessionId)}" class="inline-flex items-center gap-1 border rounded-lg font-semibold cursor-pointer bg-white border-line text-amber-700 hover:bg-amber-50 px-2 py-1 text-xs" title="Enter a custom delay in minutes">⏱ Delay</button>
-                <button type="button" data-cancel-session="${escapeHtml(sessionId)}" class="inline-flex items-center gap-1 border rounded-lg font-semibold cursor-pointer bg-white border-rose-200 text-rose-600 hover:bg-rose-50 px-2 py-1 text-xs" title="Cancel session">Cancel</button>
-              ` : '<span class="text-xs text-mute">—</span>'}
-            </div>
-          </td>
-        `;
-        return tr;
+      const content = Array.isArray(payload?.content) ? payload.content : [];
+      const totalPages = Math.max(1, Number(payload?.totalPages) || 1);
+      const totalElements = Number(payload?.totalElements) || 0;
+      const page = Math.min(Math.max(Number(payload?.page) || 0, 0), totalPages - 1);
+      if (page !== (state.manager.sessionsPage || 0) && totalElements > 0) {
+        state.manager.sessionsPage = page;
+        return loadManagerSessions({ page });
       }
-
-      if (tbody) {
-        tbody.replaceChildren();
-        const groupedIds = new Set();
-        sessionWeekChunks(range.from, range.weeks).forEach((chunk) => {
-          const group = sessions.filter((s) => {
-            const date = String(s.sessionDate || "");
-            return date >= chunk.from && date <= chunk.to;
-          });
-          if (!group.length) return;
-
-          const header = document.createElement("tr");
-          header.innerHTML =
-            '<td colspan="8" class="bg-snow px-3 py-2 text-xs font-bold uppercase tracking-wider text-brand">' +
-            escapeHtml(chunk.label) +
-            " · " +
-            group.length +
-            (group.length === 1 ? " session" : " sessions") +
-            "</td>";
-          tbody.append(header);
-          group.forEach((s) => {
-            groupedIds.add(s.sessionId || s.id);
-            tbody.append(renderRow(s));
-          });
-        });
-
-        sessions
-          .filter((s) => !groupedIds.has(s.sessionId || s.id))
-          .forEach((s) => tbody.append(renderRow(s)));
-      }
-
-      if (dashTbody) {
-        dashTbody.replaceChildren();
-        if (todaySessions.length > 0) {
-          todaySessions.forEach((s) => dashTbody.append(renderRow(s)));
-        } else {
-          dashTbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-mute">No sessions scheduled for today.</td></tr>';
-        }
-      }
+      state.manager.sessionsPage = page;
+      state.manager.sessionsTotalPages = totalPages;
+      state.manager.sessionsTotalElements = totalElements;
+      renderManagerSessionRows(tbody, content, range);
+      renderManagerSessionsPagination(
+        "[data-manager-sessions-tbody]",
+        page,
+        totalPages,
+        totalElements,
+        (nextPage) => loadManagerSessions({ page: nextPage })
+      );
     } catch (err) {
       console.warn("Could not load manager sessions:", err);
-      const message = escapeHtml(err.message || "Unknown error");
-      if (tbody) tbody.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-rose-600">Failed to load sessions: ${message}</td></tr>`;
-      if (dashTbody) dashTbody.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-rose-600">Failed to load sessions: ${message}</td></tr>`;
+      renderTableErrorRow(
+        tbody,
+        8,
+        "Failed to load sessions: " + (err.message || "Unknown error"),
+        "Retry",
+        () => loadManagerSessions({ page: state.manager.sessionsPage || 0 })
+      );
+      renderManagerSessionsPagination("[data-manager-sessions-tbody]", 0, 1, 0, () => {});
+    }
+  }
+
+  async function loadManagerDashboardSessions(options) {
+    const settings = options || {};
+    const tbody = document.querySelector("[data-manager-dashboard-sessions-tbody]");
+    if (!tbody) return;
+    if (Number.isInteger(settings.page) && settings.page >= 0) {
+      state.manager.dashboardSessionsPage = settings.page;
+    }
+
+    renderTableLoadingRow(tbody, 8, "Loading today’s sessions…");
+    try {
+      const today = todayISO();
+      const payload = await MC.manageSessions({
+        from: today,
+        to: today,
+        page: state.manager.dashboardSessionsPage || 0,
+        size: 25,
+      });
+      const content = Array.isArray(payload?.content) ? payload.content : [];
+      const totalPages = Math.max(1, Number(payload?.totalPages) || 1);
+      const totalElements = Number(payload?.totalElements) || 0;
+      const page = Math.min(Math.max(Number(payload?.page) || 0, 0), totalPages - 1);
+      if (page !== (state.manager.dashboardSessionsPage || 0) && totalElements > 0) {
+        state.manager.dashboardSessionsPage = page;
+        return loadManagerDashboardSessions({ page });
+      }
+      state.manager.dashboardSessionsPage = page;
+      state.manager.dashboardSessionsTotalPages = totalPages;
+      state.manager.dashboardSessionsTotalElements = totalElements;
+
+      tbody.replaceChildren();
+      if (!content.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-mute">No sessions scheduled for today.</td></tr>';
+      } else {
+        content.forEach((s) => tbody.append(renderManagerSessionRow(s)));
+      }
+      renderManagerSessionsPagination(
+        "[data-manager-dashboard-sessions-tbody]",
+        page,
+        totalPages,
+        totalElements,
+        (nextPage) => loadManagerDashboardSessions({ page: nextPage })
+      );
+    } catch (err) {
+      console.warn("Could not load manager dashboard sessions:", err);
+      renderTableErrorRow(
+        tbody,
+        8,
+        "Failed to load today’s sessions: " + (err.message || "Unknown error"),
+        "Retry",
+        () => loadManagerDashboardSessions({ page: state.manager.dashboardSessionsPage || 0 })
+      );
+      renderManagerSessionsPagination("[data-manager-dashboard-sessions-tbody]", 0, 1, 0, () => {});
     }
   }
 
@@ -10455,6 +10533,10 @@
     const settings = options || {};
     const status = document.querySelector("[data-manager-dashboard-status]");
     const fresh = Date.now() - dashboardFetchedAt < DASHBOARD_REFRESH_MS;
+
+    void loadManagerDashboardSessions({
+      page: settings.force ? 0 : state.manager.dashboardSessionsPage,
+    });
 
     if (!settings.force && fresh) return true;
     if (dashboardRequest) return dashboardRequest;
@@ -12490,10 +12572,15 @@
     if (event.target.closest("[data-refresh-sessions]")) {
       const btn = event.target.closest("[data-refresh-sessions]");
       btn.disabled = true;
+      const original = btn.innerHTML;
+      btn.replaceChildren(loadingNode("Refreshing…"));
       try {
         invalidateManagerDashboard();
-        await loadManagerSessions();
+        state.manager.sessionsPage = 0;
+        await loadManagerSessions({ page: 0 });
+        await loadManagerDashboardSessions({ page: 0 });
       } finally {
+        btn.innerHTML = original;
         btn.disabled = false;
       }
       return;
@@ -12561,10 +12648,14 @@
     if (event.target.closest("[data-refresh-staff]")) {
       const btn = event.target.closest("[data-refresh-staff]");
       btn.disabled = true;
+      const original = btn.innerHTML;
+      btn.replaceChildren(loadingNode("Refreshing…"));
       try {
-        await loadStaffAccounts();
+        state.staff.page = 0;
+        await loadStaffAccounts({ force: true });
         await loadAdminStats();
       } finally {
+        btn.innerHTML = original;
         btn.disabled = false;
       }
       return;
@@ -12573,9 +12664,13 @@
     if (event.target.closest("[data-refresh-rooms]")) {
       const btn = event.target.closest("[data-refresh-rooms]");
       btn.disabled = true;
+      const original = btn.innerHTML;
+      btn.replaceChildren(loadingNode("Refreshing…"));
       try {
-        await loadAdminRooms();
+        state.adminRooms.page = 0;
+        await loadAdminRooms({ page: 0 });
       } finally {
+        btn.innerHTML = original;
         btn.disabled = false;
       }
       return;
@@ -12852,7 +12947,8 @@
       event.target.id === "manager-session-date" ||
       event.target.id === "manager-session-range"
     ) {
-      loadOnce(loadManagerSessions);
+      state.manager.sessionsPage = 0;
+      void loadManagerSessions({ page: 0 });
       return;
     }
 
@@ -13552,7 +13648,6 @@
     showView(target.id, target.panel, { force: true });
   }, 15000);
 
-  installGlobalLoadingIndicator();
   void wakeBackend();
   void initializeApp();
 })();

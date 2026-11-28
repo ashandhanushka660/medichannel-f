@@ -66,10 +66,10 @@ test("live queue summaries come from one public directory request", () => {
     APP,
     /async function refreshSessionQueues\(\)[\s\S]{0,900}state\.directory\.items/
   );
-  assert.match(APP, /const queuesBySession = new Map\(\)/);
+  assert.match(APP, /const summaries = new Map\(\)/);
   assert.match(
     APP,
-    /if \(activeView === "doctors" \|\| activeView === "index"\)/
+    /if \(activeView === "index"\)/
   );
 
   // The old pattern issued one protected queue request per rendered session,
