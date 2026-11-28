@@ -692,6 +692,7 @@
       chatPoll: null,
     },
     queueSub: null,
+    patientQueuePoll: null,
     sessionsSub: null,
     manager: {
       reception: [],
@@ -5191,6 +5192,7 @@
     document.querySelectorAll("[data-patient-queue-card]").forEach((card) => {
       card.hidden = true;
     });
+    stopPatientQueuePolling();
   }
 
   function activeAppointment(list) {
@@ -6000,6 +6002,7 @@
     });
 
     subscribeQueue(current.sessionId);
+    startPatientQueuePolling();
   }
 
   function subscribeQueue(sessionId) {
@@ -6062,6 +6065,25 @@
     if (state.queueSub) {
       unsubscribe("patient-queue");
       state.queueSub = null;
+    }
+  }
+
+  function startPatientQueuePolling() {
+    stopPatientQueuePolling();
+    if (!S || S.role !== "CUSTOMER") return;
+    state.patientQueuePoll = setInterval(() => {
+      if (!S || S.role !== "CUSTOMER") {
+        stopPatientQueuePolling();
+        return;
+      }
+      void refreshPatientQueue();
+    }, 15000);
+  }
+
+  function stopPatientQueuePolling() {
+    if (state.patientQueuePoll) {
+      clearInterval(state.patientQueuePoll);
+      state.patientQueuePoll = null;
     }
   }
 
@@ -12559,6 +12581,7 @@
       sessionStorage.removeItem("mc_tab_token");
     } catch {}
     disconnectRealtime();
+    stopPatientQueuePolling();
     state.appointments = [];
     state.appointmentsLoaded = false;
     state.profile = null;
