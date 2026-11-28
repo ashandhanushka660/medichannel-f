@@ -5478,8 +5478,8 @@
         status.classList.remove("hidden");
         setLoadedStatus(
           status,
-          list.length,
-          list.length === 1 ? "appointment" : "appointments",
+          combined.length,
+          combined.length === 1 ? "appointment" : "appointments",
           "No appointments were returned for your account."
         );
       }
@@ -5799,6 +5799,42 @@
     return button;
   }
 
+  function renderQueueStrip(card, number) {
+    const strip = card.querySelector("[data-queue-strip]");
+    if (!strip) return;
+    const current = Number(number);
+    if (!Number.isFinite(current) || current <= 0) {
+      strip.replaceChildren();
+      return;
+    }
+
+    strip.setAttribute("aria-label", "Your queue number " + current + ". Nearby queue numbers shown for context.");
+    strip.replaceChildren();
+
+    for (let offset = -3; offset <= 3; offset += 1) {
+      const value = current + offset;
+      const isCurrent = offset === 0;
+      const isValid = value >= 1;
+      const size = isCurrent
+        ? "h-14 w-14 sm:h-16 sm:w-16 text-lg sm:text-xl font-bold"
+        : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
+      const tone = isCurrent
+        ? "border-brand bg-brand text-white shadow-md"
+        : isValid
+          ? "border-line bg-white text-slate2"
+          : "border-line/70 bg-snow text-mute/60";
+
+      const circle = el(
+        "span",
+        "inline-flex shrink-0 items-center justify-center rounded-full border-2 " + size + " " + tone,
+        isValid ? String(value) : "·"
+      );
+      circle.setAttribute("aria-hidden", "true");
+      if (isCurrent) circle.dataset.queueNumber = String(current);
+      strip.append(circle);
+    }
+  }
+
   async function refreshPatientQueue(knownList) {
     if (!S || S.role !== "CUSTOMER") {
       hideQueue();
@@ -5850,7 +5886,7 @@
         "You are number " + number
       );
 
-      setMotionText(card.querySelector("[data-queue-number]"), String(number));
+      renderQueueStrip(card, number);
 
       const allocation = appointmentSlot(current);
       const parts = [
