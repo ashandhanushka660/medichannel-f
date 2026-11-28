@@ -9793,7 +9793,7 @@
 
   const auditLogState = {
     page: 0,
-    size: 25,
+    size: 100,
     totalPages: 1,
     totalElements: 0,
     first: true,
