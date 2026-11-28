@@ -228,6 +228,14 @@
       return request("sessions" + query(filters));
     },
 
+    searchSessions(filters) {
+      return request("sessions/search" + query(filters));
+    },
+
+    session(sessionId) {
+      return request("sessions/" + encodeURIComponent(sessionId));
+    },
+
     createSession(payload) {
       return request("sessions", {
         method: "POST",
@@ -307,8 +315,13 @@
       return request("notices/paged" + query(filters));
     },
 
-    managerNotices() {
-      return request("notices/manage");
+    managerNotices(published, page, size) {
+      const params = {};
+      if (published != null && published !== "") params.published = published;
+      if (page != null) params.page = page;
+      if (size != null) params.size = size;
+      const q = query(params);
+      return q ? request("notices/manage" + q) : request("notices/manage");
     },
 
     pagedManagerNotices(filters) {
@@ -350,8 +363,14 @@
     },
 
     // Feedback moderation ---------------------------------------------
-    managerReviews(status) {
-      return request("reviews/manage" + query({ status }));
+    managerReviews(status, page, size, doctorId, rating) {
+      const params = {};
+      if (status) params.status = status;
+      if (page != null) params.page = page;
+      if (size != null) params.size = size;
+      if (doctorId) params.doctorId = doctorId;
+      if (rating != null) params.rating = rating;
+      return request("reviews/manage" + query(params));
     },
 
     pagedManagerReviews(filters) {
@@ -496,6 +515,14 @@
       return request("appointments/me");
     },
 
+    myActiveAppointments() {
+      return request("appointments/me/active");
+    },
+
+    myAppointmentHistory(params) {
+      return request("appointments/me/history" + query(params));
+    },
+
     myAppointment(appointmentId) {
       return request("appointments/" + encodeURIComponent(appointmentId));
     },
@@ -566,7 +593,14 @@
     },
 
     doctorReviews(doctorId) {
-      return request("doctors/" + encodeURIComponent(doctorId) + "/reviews");
+      const page = arguments[1];
+      const size = arguments[2];
+      const params = {};
+      if (page != null) params.page = page;
+      if (size != null) params.size = size;
+      return request(
+        "doctors/" + encodeURIComponent(doctorId) + "/reviews" + query(params)
+      );
     },
 
     // Patient profile -------------------------------------------------
@@ -621,6 +655,20 @@
 
     doctorAppointments(filters) {
       return request("doctor/appointments" + query(filters));
+    },
+
+    doctorAppointment(appointmentId) {
+      return request(
+        "doctor/appointments/" + encodeURIComponent(appointmentId)
+      );
+    },
+
+    doctorActiveAppointments(filters) {
+      return request("doctor/appointments/active" + query(filters));
+    },
+
+    doctorAppointmentHistory(filters) {
+      return request("doctor/appointments/history" + query(filters));
     },
 
     acceptAppointment(appointmentId) {
