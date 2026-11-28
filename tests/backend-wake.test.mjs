@@ -58,25 +58,18 @@ test("2. Register is not hidden by the blocking overlay", () => {
   );
 });
 
-test("3. Backend-starting status appears when wake-up is pending", () => {
-  // Non-blocking toast with polite live region
+test("3. Backend wake-up is silent during retries and does not show starting text", () => {
+  // Non-blocking status element exists for actionable errors only
   assert.match(
     HTML,
     /<div id="backend-wake-status"[^>]*role="status"[^>]*aria-live="polite"/
   );
   assert.match(HTML, /data-wake-message/);
-  assert.match(HTML, /data-wake-subtext/);
+  assert.match(HTML, /data-wake-retry/);
 
-  // Status message content in mediclinic-app.js
-  assert.match(
-    APP,
-    /const primaryMessage = "Backend is starting\. Please wait a moment\.";/
-  );
-  assert.match(
-    APP,
-    /const secondaryMessage =\s*"The free server may take a short time to wake up\.";/
-  );
-  assert.match(APP, /setWakeMessage\(primaryMessage, secondaryMessage, false\);/);
+  // No "Backend is starting..." or "Starting backend..." text anywhere in the app
+  assert.doesNotMatch(APP, /Backend is starting/);
+  assert.doesNotMatch(APP, /Starting backend/);
 });
 
 test("4. Duplicate notifications are not created", () => {
@@ -87,11 +80,11 @@ test("4. Duplicate notifications are not created", () => {
   );
 });
 
-test("5. Status clears or changes when backend becomes ready", () => {
+test("5. Status clears when backend becomes ready", () => {
   // When response.ok is received, notification is dismissed immediately
   assert.match(
     APP,
-    /if \(response\.ok\) \{\s*clearTimeout\(slow\);\s*setWakeMessage\(""\);\s*return true;\s*\}/
+    /if \(response\.ok\) \{\s*setWakeMessage\(""\);\s*return true;\s*\}/
   );
   // setWakeMessage("") hides the element and clears currentWakeState
   assert.match(APP, /if \(!message\) \{\s*if \(currentWakeState\.message\) \{\s*status\.hidden = true;/);
@@ -101,7 +94,7 @@ test("6. Wake-up failure does not produce an endless blocking spinner", () => {
   // Wake-up failure surfaces a clear retryable error with the retry button
   assert.match(
     APP,
-    /setWakeMessage\(\s*"Backend wake-up failed\. Please click Retry to try again\.",\s*"",\s*true\s*\);/
+    /setWakeMessage\(\s*"Unable to reach the service\. Please click Retry to try again\.",\s*"",\s*true\s*\);/
   );
   assert.match(APP, /return false;\s*\}\)\(\)\.finally/);
   // Retry button is revealed upon error
@@ -110,12 +103,12 @@ test("6. Wake-up failure does not produce an endless blocking spinner", () => {
   assert.match(HTML, /body\[data-app-ready="true"\]>\.app-boot-screen/);
 });
 
-test("7. Login and Register still submit normally", () => {
+test("7. Login and Register still submit normally without backend-starting text", () => {
   // Form submission handlers disable the submit button with meaningful status text
   assert.match(APP, /button\.textContent = "Logging in…";/);
   assert.match(APP, /button\.textContent = "Creating account…";/);
-  // Wait or retry wake if backend is starting
-  assert.match(APP, /button\.textContent = "Starting backend…";/);
+  // No backend-starting button text
+  assert.doesNotMatch(APP, /button\.textContent = "Starting backend…";/);
   // Submit buttons are re-enabled in finally
   assert.match(APP, /button\.disabled = false;\s*button\.textContent = originalText;/);
   // Form elements and submission endpoints remain preserved

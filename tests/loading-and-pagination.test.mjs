@@ -119,3 +119,20 @@ test("doctor history defaults to 25 records per page", () => {
   assert.match(APP, /state\.doctor\.historyPage && state\.doctor\.historyPage\.size\) \|\| 25/);
   assert.match(APP, /state\.appointmentHistoryPage && state\.appointmentHistoryPage\.size\) \|\| 25/);
 });
+
+test("doctor history error shows only retry and hides empty state and pagination", () => {
+  assert.match(APP, /data-doctor-history-retry/);
+  assert.match(APP, /if \(empty\) empty\.hidden = true;\s*const pagination = document\.querySelector\("\[data-doctor-history-pagination\]"\);\s*if \(pagination\) pagination\.hidden = true;/);
+});
+
+test("consultation picker failure shows inline retry and hides layout", () => {
+  assert.match(APP, /data-consult-retry/);
+  assert.match(APP, /Consultation service is not available right now\./);
+  assert.match(APP, /Could not load consultations\./);
+  assert.match(APP, /if \(layout\) layout\.hidden = true;\s*if \(empty\) \{\s*empty\.hidden = false;\s*empty\.replaceChildren\(\);/);
+});
+
+test("login and registration never show backend-starting button text", () => {
+  assert.doesNotMatch(APP, /Starting backend/);
+  assert.doesNotMatch(APP, /Backend is starting/);
+});

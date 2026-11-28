@@ -594,7 +594,6 @@
   let S = null;
   let flash = "";
   let wakePromise = null;
-  let backendReadyAnnounced = false;
   let bootTimer = null;
   let activeView = null;
   let routeAnnounced = false;
@@ -1596,42 +1595,21 @@
 
     wakePromise = (async () => {
       const delays = [3000, 6000, 10000, 15000, 20000];
-      const primaryMessage = "Backend is starting. Please wait a moment.";
-      const secondaryMessage =
-        "The free server may take a short time to wake up.";
 
       for (let attempt = 0; attempt <= delays.length; attempt++) {
-        const slow = setTimeout(
-          () => setWakeMessage(primaryMessage, secondaryMessage, false),
-          attempt === 0 ? 1500 : 0
-        );
-
         try {
           const response = await fetchWithTimeout("/api/backend/wake", {
             credentials: "same-origin",
             cache: "no-store",
           });
 
-          if (response.ok && !backendReadyAnnounced) {
-            backendReadyAnnounced = true;
-            showNotificationToast({
-              title: "Backend ready",
-              message: "You can continue using MediChannel.",
-            });
-          }
-
           if (response.ok) {
-            clearTimeout(slow);
             setWakeMessage("");
             return true;
           }
         } catch {
           // Retry below.
-        } finally {
-          clearTimeout(slow);
         }
-
-        setWakeMessage(primaryMessage, secondaryMessage, false);
 
         if (attempt < delays.length) {
           await new Promise((resolve) =>
@@ -1641,7 +1619,7 @@
       }
 
       setWakeMessage(
-        "Backend wake-up failed. Please click Retry to try again.",
+        "Unable to reach the service. Please click Retry to try again.",
         "",
         true
       );
@@ -7159,7 +7137,9 @@
         status.append(document.createTextNode(msg + " "), retryBtn);
       }
       if (tbody) tbody.replaceChildren();
-      if (empty) empty.hidden = false;
+      if (empty) empty.hidden = true;
+      const pagination = document.querySelector("[data-doctor-history-pagination]");
+      if (pagination) pagination.hidden = true;
     } finally {
       reloadState.inFlight = false;
       if (reloadState.pending) {
@@ -7913,6 +7893,13 @@
     const empty = document.querySelector("[data-consult-empty]");
     const layout = document.querySelector("[data-consult-layout]");
 
+    if (empty) {
+      empty.hidden = false;
+      empty.classList.remove("text-bad");
+      empty.replaceChildren(loadingNode("Loading consultations…"));
+    }
+    if (layout) layout.hidden = true;
+
     try {
       let list = [];
       if (S.role === "DOCTOR") {
@@ -8007,7 +7994,11 @@
       }
 
       if (!appointments.length) {
-        if (empty) empty.hidden = false;
+        if (empty) {
+          empty.hidden = false;
+          empty.classList.remove("text-bad");
+          empty.textContent = "No consultations are available yet. Book a session, then open it from My appointments.";
+        }
         if (layout) layout.hidden = true;
         state.consult.appointmentId = null;
         state.consult.appointment = null;
@@ -8021,10 +8012,17 @@
         handleSessionExpired();
         return;
       }
-      setAppMessage(error.message);
+      if (layout) layout.hidden = true;
       if (empty) {
         empty.hidden = false;
-        empty.textContent = error.message;
+        empty.replaceChildren();
+        const msg = error.status === 404
+          ? "Consultation service is not available right now."
+          : (error.message || "Could not load consultations.");
+        const retryBtn = el("button", "font-semibold text-brand underline ml-2 cursor-pointer", "Retry");
+        retryBtn.type = "button";
+        retryBtn.dataset.consultRetry = "true";
+        empty.append(document.createTextNode(msg + " "), retryBtn);
       }
     }
   }
@@ -12127,16 +12125,9 @@
       button.disabled = true;
       button.textContent = "Logging in…";
     }
-    if (success) {
-      success.hidden = false;
-      success.textContent = "Connecting to the hospital service…";
-    }
-
     try {
       if (wakePromise) {
-        if (button) button.textContent = "Starting backend…";
         await wakePromise;
-        if (button) button.textContent = "Logging in…";
       }
 
       let response = await fetchWithTimeout("/api/auth/login", {
@@ -12150,10 +12141,8 @@
       });
 
       if (isServiceUnavailable(response)) {
-        if (button) button.textContent = "Starting backend…";
         const awake = await wakeBackend();
         if (awake) {
-          if (button) button.textContent = "Logging in…";
           response = await fetchWithTimeout("/api/auth/login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -12248,9 +12237,7 @@
 
     try {
       if (wakePromise) {
-        if (button) button.textContent = "Starting backend…";
         await wakePromise;
-        if (button) button.textContent = "Creating account…";
       }
 
       let response = await fetchWithTimeout("/api/auth/register", {
@@ -12272,10 +12259,8 @@
       });
 
       if (isServiceUnavailable(response)) {
-        if (button) button.textContent = "Starting backend…";
         const awake = await wakeBackend();
         if (awake) {
-          if (button) button.textContent = "Creating account…";
           response = await fetchWithTimeout("/api/auth/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -12854,6 +12839,11 @@
     if (event.target.closest("[data-doctor-history-refresh]") || event.target.closest("[data-doctor-history-retry]")) {
       const currentPage = (state.doctor.historyPage && state.doctor.historyPage.page) || 0;
       void loadDoctorHistory({ page: currentPage });
+      return;
+    }
+
+    if (event.target.closest("[data-consult-retry]")) {
+      void loadConsultationPicker();
       return;
     }
 
