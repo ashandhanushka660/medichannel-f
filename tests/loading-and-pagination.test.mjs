@@ -117,7 +117,12 @@ test("staff and rooms have client-side pagination", () => {
 
 test("doctor history defaults to 25 records per page", () => {
   assert.match(APP, /state\.doctor\.historyPage && state\.doctor\.historyPage\.size\) \|\| 25/);
-  assert.match(APP, /state\.appointmentHistoryPage && state\.appointmentHistoryPage\.size\) \|\| 25/);
+});
+
+test("patient appointments use 20 records per page", () => {
+  assert.match(APP, /state\.appointmentsPage = options\.silent/);
+  assert.match(APP, /Math\.max\(1, Math\.ceil\(.*\/ 20\)\)/);
+  assert.match(APP, /"Page " \+ \(page \+ 1\) \+ " of " \+ totalPages/);
 });
 
 test("doctor history error shows only retry and hides empty state and pagination", () => {

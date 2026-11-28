@@ -635,7 +635,7 @@
     appointmentHistory: [],
     appointmentHistoryPage: {
       page: 0,
-      size: 25,
+      size: 20,
       totalElements: 0,
       totalPages: 1,
       first: true,
@@ -5260,7 +5260,7 @@
   function defaultAppointmentsPage() {
     return {
       page: 0,
-      size: 25,
+      size: 20,
       totalElements: 0,
       totalPages: 1,
       first: true,
@@ -5355,25 +5355,36 @@
     }, 150);
   }
 
-  function renderAppointmentsPagination() {
+  function renderAppointmentsPagination(totalElementsOverride) {
     const wrap = document.querySelector("[data-appointments-pagination]");
     const info = document.querySelector("[data-appointments-page-info]");
     const prev = document.querySelector("[data-appointments-prev]");
     const next = document.querySelector("[data-appointments-next]");
     if (!wrap) return;
 
-    const meta = state.appointmentHistoryPage || defaultAppointmentsPage();
-    const totalPages = Math.max(1, Number(meta.totalPages) || 1);
-    const page = Math.max(0, Number(meta.page) || 0);
-    const totalElements = Math.max(0, Number(meta.totalElements) || 0);
+    const pageSize = 20;
+    const totalElements = Math.max(
+      0,
+      Number(
+        totalElementsOverride != null
+          ? totalElementsOverride
+          : (state.appointments || []).length
+      ) || 0
+    );
+    const totalPages = Math.max(1, Math.ceil(totalElements / pageSize));
+    const page = Math.min(
+      Math.max(Number(state.appointmentsPage) || 0, 0),
+      totalPages - 1
+    );
+    state.appointmentsPage = page;
 
     wrap.hidden = totalElements === 0;
     if (info) {
       info.textContent =
-        "History page " + (page + 1) + " of " + totalPages + " (" + totalElements + " total)";
+        "Page " + (page + 1) + " of " + totalPages + " (" + totalElements + " total)";
     }
-    if (prev) prev.disabled = Boolean(meta.first) || page <= 0;
-    if (next) next.disabled = Boolean(meta.last) || page + 1 >= totalPages;
+    if (prev) prev.disabled = page <= 0;
+    if (next) next.disabled = page + 1 >= totalPages;
   }
 
   async function loadAppointments(options = {}) {
@@ -5407,8 +5418,7 @@
     const status = document.querySelector("[data-appointments-status]");
     const tbody = document.querySelector("[data-appointments-list]");
     const empty = document.querySelector("[data-appointments-empty]");
-    const requestedSize =
-      (state.appointmentHistoryPage && state.appointmentHistoryPage.size) || 25;
+    const historyFetchSize = 200;
 
     if (status && (!options.silent || !state.appointmentsLoaded)) {
       status.hidden = false;
@@ -5420,7 +5430,7 @@
       const [activeResult, historyResult] = await Promise.all([
         refreshActive ? MC.myActiveAppointments() : Promise.resolve(null),
         refreshHistory
-          ? MC.myAppointmentHistory({ page: requestedPage, size: requestedSize })
+          ? MC.myAppointmentHistory({ page: 0, size: historyFetchSize })
           : Promise.resolve(null),
       ]);
 
@@ -5441,7 +5451,7 @@
         ) {
           page = Math.max(0, normalized.totalPages - 1);
           normalized = normalizeAppointmentsResponse(
-            await MC.myAppointmentHistory({ page, size: requestedSize })
+            await MC.myAppointmentHistory({ page, size: historyFetchSize })
           );
           if (!normalized) throw new Error("Unexpected response");
         }
@@ -5463,8 +5473,12 @@
       ];
       state.appointments = combined;
       state.appointmentsLoaded = true;
+      const totalPages = Math.max(1, Math.ceil(combined.length / 20));
+      state.appointmentsPage = options.silent
+        ? Math.min(Math.max(Number(state.appointmentsPage) || 0, 0), totalPages - 1)
+        : 0;
       renderAppointments(combined);
-      renderAppointmentsPagination();
+      renderAppointmentsPagination(combined.length);
 
       const acceptedAppt = (state.activeAppointments || []).find(
         (a) =>
@@ -5555,7 +5569,14 @@
     );
     tbody.replaceChildren();
 
-    (list || []).forEach((appointment) => {
+    const pageSize = 20;
+    const allItems = Array.isArray(list) ? list : [];
+    const totalPages = Math.max(1, Math.ceil(allItems.length / pageSize));
+    const page = Math.min(Math.max(Number(state.appointmentsPage) || 0, 0), totalPages - 1);
+    state.appointmentsPage = page;
+    const visible = allItems.slice(page * pageSize, (page + 1) * pageSize);
+
+    visible.forEach((appointment) => {
       const row = document.createElement("tr");
       const appointmentId = String(appointment.appointmentId || "");
       const previousState = previousStates.get(appointmentId);
@@ -5761,6 +5782,8 @@
       row.append(actions);
       tbody.append(row);
     });
+
+    renderAppointmentsPagination(allItems.length);
   }
 
   function actionButton(label, tone, name, id) {
@@ -7934,7 +7957,7 @@
       } else {
         const [activeRows, historyPayload] = await Promise.all([
           MC.myActiveAppointments(),
-          MC.myAppointmentHistory({ page: 0, size: 25 }),
+          MC.myAppointmentHistory({ page: 0, size: 20 }),
         ]);
         const activeList = Array.isArray(activeRows) ? activeRows : [];
         const historyNorm = normalizeAppointmentsResponse(historyPayload);
@@ -12966,26 +12989,23 @@
     }
 
     if (event.target.closest("[data-appointments-prev]")) {
-      const currentPage =
-        (state.appointmentHistoryPage && state.appointmentHistoryPage.page) || 0;
+      const pageSize = 20;
+      const totalPages = Math.max(1, Math.ceil((state.appointments || []).length / pageSize));
+      const currentPage = Math.min(Math.max(Number(state.appointmentsPage) || 0, 0), totalPages - 1);
       if (currentPage > 0) {
-        void loadAppointments({
-          refreshActive: false,
-          refreshHistory: true,
-          page: currentPage - 1,
-        });
+        state.appointmentsPage = currentPage - 1;
+        renderAppointments(state.appointments || []);
       }
       return;
     }
 
     if (event.target.closest("[data-appointments-next]")) {
-      const meta = state.appointmentHistoryPage || defaultAppointmentsPage();
-      if (!meta.last && meta.page + 1 < meta.totalPages) {
-        void loadAppointments({
-          refreshActive: false,
-          refreshHistory: true,
-          page: meta.page + 1,
-        });
+      const pageSize = 20;
+      const totalPages = Math.max(1, Math.ceil((state.appointments || []).length / pageSize));
+      const currentPage = Math.min(Math.max(Number(state.appointmentsPage) || 0, 0), totalPages - 1);
+      if (currentPage + 1 < totalPages) {
+        state.appointmentsPage = currentPage + 1;
+        renderAppointments(state.appointments || []);
       }
       return;
     }

@@ -30,7 +30,9 @@ test("SPA stores activeAppointments and appointmentHistory separately and render
   assert.match(APP_SOURCE, /appointmentHistory:\s*\[\]/);
   assert.match(APP_SOURCE, /appointmentHistoryPage:\s*\{/);
   assert.match(APP_SOURCE, /MC\.myActiveAppointments\(\)/);
-  assert.match(APP_SOURCE, /MC\.myAppointmentHistory\(\{\s*page:\s*requestedPage,\s*size:\s*requestedSize\s*\}\)/);
+  assert.match(APP_SOURCE, /MC\.myAppointmentHistory\(\{\s*page:\s*0,\s*size:\s*historyFetchSize\s*\}\)/);
+  assert.match(APP_SOURCE, /const historyFetchSize = 200;/);
+  assert.match(APP_SOURCE, /Math\.ceil\(.*\.length \/ 20\)/);
   assert.match(APP_SOURCE, /const combined = \[\s*\.\.\.\(Array\.isArray\(state\.activeAppointments\) \? state\.activeAppointments : \[\]\),\s*\.\.\.\(Array\.isArray\(state\.appointmentHistory\) \? state\.appointmentHistory : \[\]\),?\s*\]/);
 });
 
