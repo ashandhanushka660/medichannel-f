@@ -5829,32 +5829,44 @@
     return button;
   }
 
-  function renderQueueStrip(card, number) {
+  function renderQueueStrip(card, patientNumber, liveNumber) {
     const strip = card.querySelector("[data-queue-strip]");
     if (!strip) return;
-    const current = Number(number);
-    if (!Number.isFinite(current) || current <= 0) {
+
+    const patient = Number(patientNumber);
+    const liveRaw = Number(liveNumber);
+    const live = Number.isFinite(liveRaw) && liveRaw > 0 ? liveRaw : patient;
+    if (!Number.isFinite(live) || live <= 0) {
       strip.replaceChildren();
       return;
     }
 
-    const start = Math.max(1, current - 3);
+    const start = Math.max(1, live - 3);
     const end = start + 6;
 
     strip.setAttribute(
       "aria-label",
-      "Your queue number " + current + ". Nearby queue numbers shown for context."
+      "Live queue number " +
+        live +
+        (Number.isFinite(patient) && patient > 0
+          ? ". Your queue number " + patient + "."
+          : ".")
     );
     strip.replaceChildren();
 
     for (let value = start; value <= end; value += 1) {
-      const isCurrent = value === current;
-      const size = isCurrent
+      const isLive = value === live;
+      const isPatient = Number.isFinite(patient) && value === patient;
+      const size = isLive
         ? "h-14 w-14 sm:h-16 sm:w-16 text-lg sm:text-xl font-bold"
-        : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
-      const tone = isCurrent
-        ? "border-brand bg-brand text-white shadow-md"
-        : "border-line bg-white text-slate2";
+        : isPatient
+          ? "h-11 w-11 sm:h-12 sm:w-12 text-sm sm:text-base font-bold"
+          : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
+      const tone = isLive
+        ? "border-rose-500 bg-rose-500 text-white shadow-md"
+        : isPatient
+          ? "border-blue-500 bg-blue-500 text-white shadow-sm"
+          : "border-line bg-white text-slate2";
 
       const circle = el(
         "span",
@@ -5862,7 +5874,8 @@
         String(value)
       );
       circle.setAttribute("aria-hidden", "true");
-      if (isCurrent) circle.dataset.queueNumber = String(current);
+      if (isLive) circle.dataset.liveQueueNumber = String(live);
+      if (isPatient) circle.dataset.patientQueueNumber = String(patient);
       strip.append(circle);
     }
   }
@@ -5910,15 +5923,20 @@
     if (!S || S.role !== "CUSTOMER") return;
 
     const number = current.appointmentNumber;
+    const liveNumber = summary && summary.nowServing != null
+      ? Number(summary.nowServing)
+      : Number(number);
 
     document.querySelectorAll("[data-patient-queue-card]").forEach((card) => {
       const wasHidden = card.hidden;
       setMotionText(
         card.querySelector("[data-queue-headline]"),
-        "You are number " + number
+        Number.isFinite(liveNumber) && liveNumber > 0
+          ? "Live queue #" + liveNumber
+          : "You are number " + number
       );
 
-      renderQueueStrip(card, number);
+      renderQueueStrip(card, number, liveNumber);
 
       const allocation = appointmentSlot(current);
       const parts = [
@@ -5929,12 +5947,12 @@
         APPT_STATUS[current.status]
           ? APPT_STATUS[current.status][0]
           : titleCase(current.status),
+        "Your number #" + number,
         "Your slot " + allocation.range + " · finishes " + allocation.finish,
       ].filter(Boolean);
 
-      if (summary && summary.nowServing) {
-        parts.push("Now serving #" + summary.nowServing);
-        const ahead = Math.max(0, number - summary.nowServing);
+      if (Number.isFinite(liveNumber) && liveNumber > 0) {
+        const ahead = Math.max(0, Number(number) - Number(liveNumber));
         parts.push(
           ahead === 0 ? "You’re next" : ahead + (ahead === 1 ? " person ahead" : " people ahead")
         );
@@ -5972,31 +5990,41 @@
       (payload) => {
         if (!payload) return;
 
-        const cards = document.querySelectorAll("[data-patient-queue-card]");
-        cards.forEach((card) => {
+        const current = activeAppointment(state.activeAppointments);
+        if (!current) return;
+        const number = Number(current.appointmentNumber);
+        const liveNumber = payload.nowServing != null ? Number(payload.nowServing) : null;
+        if (!Number.isFinite(liveNumber) || liveNumber <= 0) return;
+
+        document.querySelectorAll("[data-patient-queue-card]").forEach((card) => {
+          setMotionText(
+            card.querySelector("[data-queue-headline]"),
+            "Live queue #" + liveNumber
+          );
+          renderQueueStrip(card, number, liveNumber);
+
           const details = card.querySelector("[data-queue-details]");
           if (!details) return;
-          if (payload.nowServing) {
-            const current = activeAppointment(state.activeAppointments);
-            const number = current ? current.appointmentNumber : null;
-            const base = details.textContent.split(" · Now serving")[0];
-            const nextDetails =
-              base +
-              " · Now serving #" +
-              payload.nowServing +
-              (number
-                ? " · " +
-                  (Math.max(0, number - payload.nowServing) === 0
-                    ? "You’re next"
-                    : Math.max(0, number - payload.nowServing) +
-                      (Math.max(0, number - payload.nowServing) === 1
-                        ? " person ahead"
-                        : " people ahead"))
-                : "");
-            if (details.textContent !== nextDetails) {
-              details.textContent = nextDetails;
-              animateStateChange(details);
-            }
+          const allocation = appointmentSlot(current);
+          const parts = [
+            doctorName(current),
+            formatTime(current.sessionStartTime)
+              ? "today at " + formatTime(current.sessionStartTime)
+              : "",
+            APPT_STATUS[current.status]
+              ? APPT_STATUS[current.status][0]
+              : titleCase(current.status),
+            "Your number #" + number,
+            "Your slot " + allocation.range + " · finishes " + allocation.finish,
+          ].filter(Boolean);
+          const ahead = Math.max(0, Number(number) - Number(liveNumber));
+          parts.push(
+            ahead === 0 ? "You’re next" : ahead + (ahead === 1 ? " person ahead" : " people ahead")
+          );
+          const nextDetails = parts.join(" · ");
+          if (details.textContent !== nextDetails) {
+            details.textContent = nextDetails;
+            animateStateChange(details);
           }
         });
       }
