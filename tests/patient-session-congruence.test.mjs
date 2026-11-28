@@ -78,6 +78,27 @@ function makeSessionHarness(session, queue) {
     createTextNode(value) {
       return { textContent: String(value), children: [] };
     },
+    createElement(tag) {
+      const item = node(tag);
+      let html = "";
+      Object.defineProperty(item, "innerHTML", {
+        get() {
+          return html;
+        },
+        set(value) {
+          html = String(value);
+          if (html) {
+            const textOnly = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+            item.children = textOnly ? [{ textContent: textOnly, children: [] }] : [];
+          } else {
+            item.children = [];
+          }
+        },
+        enumerable: true,
+        configurable: true,
+      });
+      return item;
+    },
   };
   const el = (tag, className, value) => {
     const item = node(tag);
@@ -87,6 +108,12 @@ function makeSessionHarness(session, queue) {
   };
   const badge = (label) => el("span", "", label);
   const state = { sessionQueues: { [session.sessionId]: queue } };
+  const escapeHtml = (value) =>
+    String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
 
   const renderSessionCard = new Function(
     "document",
@@ -106,7 +133,9 @@ function makeSessionHarness(session, queue) {
     "SLOT_MINUTES",
     "MAX_PATIENTS_PER_SESSION",
     "MAX_PATIENTS_PER_DAY",
-    `${functionSource("sessionWindow")}
+    "escapeHtml",
+    `${functionSource("miniQueueStripHTML")}
+ ${functionSource("sessionWindow")}
  ${functionSource("sessionWindowLabel")}
  ${functionSource("sessionCapacityLabel")}
  ${functionSource("renderSessionCard")}
@@ -128,7 +157,8 @@ return renderSessionCard;`
     CLINIC_WINDOW_LABEL,
     SLOT_MINUTES,
     MAX_PATIENTS_PER_SESSION,
-    MAX_PATIENTS_PER_DAY
+    MAX_PATIENTS_PER_DAY,
+    escapeHtml
   );
 
   return renderSessionCard(session);

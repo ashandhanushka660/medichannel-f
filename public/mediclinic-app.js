@@ -4457,6 +4457,13 @@
       queueWrap.append(el("span", "text-xs text-mute", "Live queue unavailable"));
     }
 
+    const liveQueueNumber = hasNowServing ? nowServing : hasNextNumber ? nextNumber : null;
+    if (liveQueueNumber && !["COMPLETED", "CANCELLED"].includes(session.status)) {
+      const miniWrap = document.createElement("div");
+      miniWrap.innerHTML = miniQueueStripHTML(liveQueueNumber);
+      if (miniWrap.firstChild) queueWrap.append(miniWrap.firstChild);
+    }
+
     // Place queue numbers below the availability/status tag (not below time)
     const statusCol = el("div", "flex flex-col items-end gap-2");
     const badgeRow = el("div", "flex flex-wrap items-center justify-end gap-2");
@@ -5880,6 +5887,26 @@
     }
   }
 
+  function miniQueueStripHTML(liveNumber) {
+    const live = Number(liveNumber);
+    if (!Number.isFinite(live) || live <= 0) return "";
+    const start = Math.max(1, live - 3);
+    const end = start + 6;
+    let html = '<div class="inline-flex items-end gap-0.5 sm:gap-1 mt-1" role="img" aria-label="Live queue ' + escapeHtml(String(live)) + '">';
+    for (let value = start; value <= end; value += 1) {
+      const isLive = value === live;
+      const size = isLive
+        ? "h-7 w-7 text-[10px] font-bold"
+        : "h-5 w-5 text-[9px] font-semibold";
+      const tone = isLive
+        ? "border-rose-500 bg-rose-500 text-white shadow-sm"
+        : "border-line bg-white text-slate2";
+      html += '<span class="inline-flex shrink-0 items-center justify-center rounded-full border ' + size + ' ' + tone + '" aria-hidden="true">' + value + '</span>';
+    }
+    html += '</div>';
+    return html;
+  }
+
   async function refreshPatientQueue(knownList) {
     if (!S || S.role !== "CUSTOMER") {
       hideQueue();
@@ -6886,6 +6913,11 @@
       "[data-stat-waiting]",
       appointments.filter((item) => item.status === "ARRIVED").length
     );
+
+    const stripNode = document.querySelector("[data-doctor-live-queue-strip]");
+    if (stripNode) {
+      stripNode.innerHTML = miniQueueStripHTML(queue.nowServing);
+    }
   }
 
   function renderDoctorRows(queue, session) {
@@ -10353,14 +10385,16 @@
   function managerSessionQueueBadge(session) {
     const queueNow = session.nowServing != null ? session.nowServing : session.queue?.nowServing;
     const queueNext = session.nextNumber != null ? session.nextNumber : session.queue?.nextNumber;
+    const live = queueNow != null ? queueNow : queueNext;
+    const strip = miniQueueStripHTML(live);
     if (queueNow != null) {
-      return `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 shadow-xs"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>Now serving #${escapeHtml(queueNow)}</span>`;
+      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 shadow-xs"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>Now serving #${escapeHtml(queueNow)}</span>${strip}</div>`;
     }
     if (session.status === "IN_PROGRESS") {
-      return `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-200">In queue: #${escapeHtml(queueNext != null ? queueNext : 1)}</span>`;
+      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-1.5 px-2 py-0.5 rounded text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-200">In queue: #${escapeHtml(queueNext != null ? queueNext : 1)}</span>${strip}</div>`;
     }
     if (session.status === "OPEN" || session.status === "SCHEDULED") {
-      return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200">Starts at #${escapeHtml(queueNext != null ? queueNext : 1)}</span>`;
+      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200">Starts at #${escapeHtml(queueNext != null ? queueNext : 1)}</span>${strip}</div>`;
     }
     if (session.status === "COMPLETED") {
       return `<span class="text-xs text-slate2 font-medium">Completed</span>`;
