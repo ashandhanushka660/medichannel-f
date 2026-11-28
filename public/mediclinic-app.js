@@ -5872,7 +5872,7 @@
           ? "h-11 w-11 sm:h-12 sm:w-12 text-sm sm:text-base font-bold"
           : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
       const tone = isLive
-        ? "border-rose-500 bg-rose-500 text-white shadow-md"
+        ? "border-red-600 bg-red-600 text-white shadow-md"
         : isPatient
           ? "border-blue-500 bg-blue-500 text-white shadow-sm"
           : "border-line bg-white text-slate2";
@@ -5901,7 +5901,7 @@
         ? "h-7 w-7 text-[10px] font-bold"
         : "h-5 w-5 text-[9px] font-semibold";
       const tone = isLive
-        ? "border-rose-500 bg-rose-500 text-white shadow-sm"
+        ? "border-red-600 bg-red-600 text-white shadow-sm"
         : "border-line bg-white text-slate2";
       html += '<span class="inline-flex shrink-0 items-center justify-center rounded-full border ' + size + ' ' + tone + '" aria-hidden="true">' + value + '</span>';
     }
