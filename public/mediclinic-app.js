@@ -2283,11 +2283,6 @@
       loadOnce(loadAdminStats);
       loadOnce(loadAuditLogs);
       subscribeAdminAuditLogs();
-      if (!state.auditLogTimer) {
-        state.auditLogTimer = setInterval(() => {
-          if (activeView === "admin") loadOnce(loadAuditLogs);
-        }, 6000);
-      }
     } else if (id === "manager") {
       ensureManagerNoticesPanel();
       loadOnce(loadAdminSpecialisations);
@@ -9802,6 +9797,8 @@
     filterUserId: null,
     refreshTimer: null,
     refreshPending: false,
+    requestToken: 0,
+    lastAutoRefresh: 0,
   };
 
   function updateAuditPaginationUI() {
@@ -9833,17 +9830,30 @@
 
   function scheduleAuditLogReload() {
     if (!S || S.role !== "ADMIN") return;
-    auditLogState.page = 0;
+    if (activeView !== "admin") return;
+    // Live audit events must never move the reader off the page they are
+    // viewing. Only the newest page (page 0) refreshes in place; on older
+    // pages we leave the current rows untouched.
+    if (auditLogState.page > 0) return;
     if (auditLogState.loading || activeLoaders.has("loadAuditLogs")) {
       auditLogState.refreshPending = true;
       return;
     }
     if (auditLogState.refreshTimer) return;
+    // Throttle event-driven refreshes so a burst of audit rows cannot make
+    // the table look like it is constantly reloading.
+    const sinceLast = Date.now() - auditLogState.lastAutoRefresh;
+    const delay = Math.max(500, 5000 - sinceLast);
     auditLogState.refreshTimer = setTimeout(() => {
       auditLogState.refreshTimer = null;
-      auditLogState.page = 0;
-      loadOnce(loadAuditLogs);
-    }, 150);
+      if (activeView !== "admin") return;
+      if (auditLogState.loading) {
+        auditLogState.refreshPending = true;
+        return;
+      }
+      auditLogState.lastAutoRefresh = Date.now();
+      void loadAuditLogs({ silent: true });
+    }, delay);
   }
 
   function subscribeAdminAuditLogs() {
@@ -9890,6 +9900,7 @@
       auditLogState.page = 0;
     }
     auditLogState.loading = true;
+    auditLogState.requestToken += 1;
     updateAuditPaginationUI();
     const params = { page: auditLogState.page, size: auditLogState.size };
     if (auditLogState.filterUserId) params.userId = auditLogState.filterUserId;
@@ -9899,14 +9910,21 @@
   async function loadAuditLogs(opts = {}) {
     const tbody = document.querySelector("[data-admin-audit-tbody]");
     if (!tbody) return;
+    const silent = Boolean(opts.silent);
     const escapeError = (err) => escapeHtml(err.message || "Unknown error");
     const params = configureAuditLogRequest(opts);
-    tbody.innerHTML =
-      '<tr><td colspan="5" class="text-center py-4 text-mute">' +
-      '<span class="inline-flex items-center gap-2"><span class="mc-spinner" aria-hidden="true"></span>Loading audit log…</span>' +
-      '</td></tr>';
+    const token = auditLogState.requestToken;
+    if (!silent) {
+      tbody.innerHTML =
+        '<tr><td colspan="5" class="text-center py-4 text-mute">' +
+        '<span class="inline-flex items-center gap-2"><span class="mc-spinner" aria-hidden="true"></span>Loading audit log…</span>' +
+        '</td></tr>';
+    }
     try {
-      const items = applyAuditLogsResponse(await MC.auditLogs(params));
+      const response = await MC.auditLogs(params);
+      // A newer request (page change, filter, manual refresh) has taken over.
+      if (token !== auditLogState.requestToken) return;
+      const items = applyAuditLogsResponse(response);
       if (!items.length) {
         tbody.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-mute">No audit log entries recorded yet.</td></tr>';
       } else {
@@ -9915,19 +9933,31 @@
       }
     } catch (err) {
       console.warn("Could not load audit logs:", err);
-      const message = escapeError(err);
-      tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-rose-600">Failed to load audit logs: ${message} <button type="button" data-retry-audit class="ml-2 underline font-semibold text-rose-700 hover:text-rose-900 cursor-pointer">Retry</button></td></tr>`;
+      // A background refresh must never wipe rows the reader is looking at.
+      if (!silent && token === auditLogState.requestToken) {
+        const message = escapeError(err);
+        tbody.innerHTML = `<tr><td colspan="5" class="text-center py-4 text-rose-600">Failed to load audit logs: ${message} <button type="button" data-retry-audit class="ml-2 underline font-semibold text-rose-700 hover:text-rose-900 cursor-pointer">Retry</button></td></tr>`;
+      }
     } finally {
-      auditLogState.loading = false;
-      updateAuditPaginationUI();
-      if (auditLogState.refreshPending) {
-        auditLogState.refreshPending = false;
-        if (!auditLogState.refreshTimer) {
-          auditLogState.refreshTimer = setTimeout(() => {
-            auditLogState.refreshTimer = null;
-            auditLogState.page = 0;
-            loadOnce(loadAuditLogs);
-          }, 150);
+      if (token === auditLogState.requestToken) {
+        auditLogState.loading = false;
+        updateAuditPaginationUI();
+        if (auditLogState.refreshPending) {
+          auditLogState.refreshPending = false;
+          if (auditLogState.page === 0 && !auditLogState.refreshTimer) {
+            const sinceLast = Date.now() - auditLogState.lastAutoRefresh;
+            const delay = Math.max(500, 5000 - sinceLast);
+            auditLogState.refreshTimer = setTimeout(() => {
+              auditLogState.refreshTimer = null;
+              if (activeView !== "admin") return;
+              if (auditLogState.loading) {
+                auditLogState.refreshPending = true;
+                return;
+              }
+              auditLogState.lastAutoRefresh = Date.now();
+              void loadAuditLogs({ silent: true });
+            }, delay);
+          }
         }
       }
     }
@@ -12402,8 +12432,6 @@
     if (auditLogState.refreshTimer) clearTimeout(auditLogState.refreshTimer);
     auditLogState.refreshTimer = null;
     auditLogState.refreshPending = false;
-    if (state.auditLogTimer) clearInterval(state.auditLogTimer);
-    state.auditLogTimer = null;
     managerReviewsState.page = 0;
     managerReviewsState.totalPages = 1;
     managerReviewsState.totalElements = 0;

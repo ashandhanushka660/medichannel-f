@@ -82,11 +82,13 @@ function createAuditHarness({ role = "ADMIN", auditLogsImpl } = {}) {
 
   const sandbox = {
     S: role ? { role } : null,
+    activeView: "admin",
     console: { warn: () => {} },
     escapeHtml: (v) => String(v ?? ""),
     renderAuditLogRow: (log) => ({ tagName: "TR", log }),
     setTimeout,
     clearTimeout,
+    Date,
     Set,
     Promise,
     Math,
@@ -168,7 +170,7 @@ test("3. WebSocket events are never directly prepended into DOM", () => {
   assert.match(subSource, /scheduleAuditLogReload\(\)/);
 });
 
-test("4. WebSocket event resets page to 0, triggers controlled reload, and updates metadata", async () => {
+test("4. WebSocket events preserve the current page and only refresh the newest page in place", async () => {
   let fetchCount = 0;
   const h = createAuditHarness({
     auditLogsImpl: async (params) => {
@@ -207,12 +209,24 @@ test("4. WebSocket event resets page to 0, triggers controlled reload, and updat
   const sub = h.subscriptions.get("/topic/audit-logs");
   assert.ok(sub, "ADMIN must subscribe to /topic/audit-logs");
 
+  // A live event must not yank the reader back to page 1 or reload the rows.
   sub.handler({ id: "new-2", userId: "u1", action: "A2" });
-  assert.equal(h.auditLogState.page, 0);
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(h.auditLogState.page, 1, "page must stay on the older page");
+  assert.equal(h.apiCalls.length, 1, "older pages must not auto-reload");
 
-  await new Promise((r) => setTimeout(r, 220));
+  // Returning to the newest page refreshes normally.
+  await h.loadAuditLogs({ page: 0 });
   assert.equal(h.apiCalls.length, 2);
-  assert.equal(h.apiCalls[1].page, 0);
+  assert.equal(h.auditLogState.page, 0);
+  assert.equal(h.pageInfo.textContent, "Page 1 of 2 (22 total)");
+
+  // A live event on page 0 refreshes in place and updates metadata.
+  sub.handler({ id: "new-2", userId: "u1", action: "A2" });
+  await new Promise((r) => setTimeout(r, 700));
+  assert.equal(h.apiCalls.length, 3);
+  assert.equal(h.apiCalls[2].page, 0);
+  assert.equal(h.auditLogState.page, 0);
   assert.equal(h.auditLogState.totalElements, 22);
   assert.equal(h.auditLogState.totalPages, 2);
   assert.equal(h.pageInfo.textContent, "Page 1 of 2 (22 total)");
@@ -244,12 +258,12 @@ test("5. Active userId filter is preserved across WebSocket reload and mismatche
 
   // Event for another user must not trigger reload or show in filtered view
   sub.handler({ id: "other", userId: otherUser, action: "OTHER" });
-  await new Promise((r) => setTimeout(r, 220));
+  await new Promise((r) => setTimeout(r, 700));
   assert.equal(h.apiCalls.length, 1);
 
   // Matching user event reloads page 0 while preserving userId filter
   sub.handler({ id: "match", userId: targetUser, action: "UPDATE" });
-  await new Promise((r) => setTimeout(r, 220));
+  await new Promise((r) => setTimeout(r, 700));
   assert.equal(h.apiCalls.length, 2);
   assert.equal(h.apiCalls[1].page, 0);
   assert.equal(h.apiCalls[1].userId, targetUser);
@@ -276,7 +290,7 @@ test("6. Multiple rapid WebSocket events coalesce into a single reload without p
   sub.handler({ id: "e3", userId: "u1" });
   sub.handler({ id: "e4", userId: "u1" });
 
-  await new Promise((r) => setTimeout(r, 220));
+  await new Promise((r) => setTimeout(r, 700));
   assert.equal(h.apiCalls.length, 1);
 });
 
