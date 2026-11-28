@@ -696,13 +696,16 @@
       reception: [],
       receptionLoaded: false,
       receptionPage: 0,
+      receptionRequestToken: 0,
       reviewsPage: 0,
       sessionsPage: 0,
       sessionsTotalPages: 1,
       sessionsTotalElements: 0,
+      sessionsRequestToken: 0,
       dashboardSessionsPage: 0,
       dashboardSessionsTotalPages: 1,
       dashboardSessionsTotalElements: 0,
+      dashboardSessionsRequestToken: 0,
     },
     staff: {
       page: 0,
@@ -1834,6 +1837,10 @@
       loadOnce(loadManagerSessions);
     }
 
+    if (link.hash === "#manager-d" || link.hash === "#manager") {
+      void loadManagerDashboard({ force: true });
+    }
+
     if (link.hash === "#manager-r" || link.hash === "#manager") {
       loadOnce(loadManagerReception);
     }
@@ -1922,6 +1929,10 @@
     if (active.id === "manager-s" || active.id === "manager-d") {
       loadOnce(loadManagerSessionPicker);
       loadOnce(loadManagerSessions);
+    }
+
+    if (active.id === "manager-d") {
+      void loadManagerDashboard({ force: true });
     }
 
     if (active.id === "manager-r" || active.id === "manager") {
@@ -10355,7 +10366,9 @@
     const wrap = table ? table.parentElement : tbody.parentElement;
     const host = wrap && wrap.classList.contains("overflow-x-auto") ? wrap.parentElement : wrap;
     if (!host) return;
-    let nav = host.querySelector("[data-managed-pagination='" + containerSelector + "']");
+    const nav = Array.from(host.querySelectorAll("[data-managed-pagination]")).find(
+      (node) => node.dataset.managedPagination === containerSelector
+    );
     if (totalElements <= 25 || totalPages <= 1) {
       if (nav) nav.remove();
       return;
@@ -10433,6 +10446,7 @@
 
     void loadManagerDashboard();
 
+    const token = ++state.manager.sessionsRequestToken;
     renderTableLoadingRow(tbody, 8, "Loading sessions…");
     try {
       const payload = await MC.manageSessions({
@@ -10441,6 +10455,7 @@
         page: state.manager.sessionsPage || 0,
         size: 25,
       });
+      if (token !== state.manager.sessionsRequestToken) return;
       const content = Array.isArray(payload?.content) ? payload.content : [];
       const totalPages = Math.max(1, Number(payload?.totalPages) || 1);
       const totalElements = Number(payload?.totalElements) || 0;
@@ -10461,6 +10476,7 @@
         (nextPage) => loadManagerSessions({ page: nextPage })
       );
     } catch (err) {
+      if (token !== state.manager.sessionsRequestToken) return;
       console.warn("Could not load manager sessions:", err);
       renderTableErrorRow(
         tbody,
@@ -10481,6 +10497,7 @@
       state.manager.dashboardSessionsPage = settings.page;
     }
 
+    const token = ++state.manager.dashboardSessionsRequestToken;
     renderTableLoadingRow(tbody, 8, "Loading today’s sessions…");
     try {
       const today = todayISO();
@@ -10490,6 +10507,7 @@
         page: state.manager.dashboardSessionsPage || 0,
         size: 25,
       });
+      if (token !== state.manager.dashboardSessionsRequestToken) return;
       const content = Array.isArray(payload?.content) ? payload.content : [];
       const totalPages = Math.max(1, Number(payload?.totalPages) || 1);
       const totalElements = Number(payload?.totalElements) || 0;
@@ -10516,6 +10534,7 @@
         (nextPage) => loadManagerDashboardSessions({ page: nextPage })
       );
     } catch (err) {
+      if (token !== state.manager.dashboardSessionsRequestToken) return;
       console.warn("Could not load manager dashboard sessions:", err);
       renderTableErrorRow(
         tbody,
@@ -10562,12 +10581,19 @@
     const status = document.querySelector("[data-manager-dashboard-status]");
     const fresh = Date.now() - dashboardFetchedAt < DASHBOARD_REFRESH_MS;
 
-    void loadManagerDashboardSessions({
-      page: settings.force ? 0 : state.manager.dashboardSessionsPage,
-    });
-
-    if (!settings.force && fresh) return true;
+    if (!settings.force && fresh) {
+      if (!dashboardFetchedAt) {
+        void loadManagerDashboardSessions({
+          page: state.manager.dashboardSessionsPage || 0,
+        });
+      }
+      return true;
+    }
     if (dashboardRequest) return dashboardRequest;
+
+    void loadManagerDashboardSessions({
+      page: settings.force ? 0 : state.manager.dashboardSessionsPage || 0,
+    });
 
     const firstLoad = dashboardFetchedAt === 0;
     if (firstLoad) {
@@ -11546,14 +11572,19 @@
 
     const settings = options || {};
     const status = document.querySelector("[data-manager-reception-status]");
+    const token = ++state.manager.receptionRequestToken;
 
-    if (!settings.silent && status) {
-      setLoadingStatus(status, "Loading today’s appointments…");
-      status.classList.remove("text-rose-600");
+    if (!settings.silent) {
+      if (status) {
+        setLoadingStatus(status, "Loading today’s appointments…");
+        status.classList.remove("text-rose-600");
+      }
+      renderTableLoadingRow(tbody, 6, "Loading today’s appointments…");
     }
 
     try {
       const list = await MC.adminAppointments();
+      if (token !== state.manager.receptionRequestToken) return;
       const today = todayISO();
       state.manager.reception = (Array.isArray(list) ? list : []).filter(
         (appointment) => appointment.sessionDate === today
@@ -11569,14 +11600,32 @@
         );
       }
     } catch (error) {
+      if (token !== state.manager.receptionRequestToken) return;
       console.warn("Could not load reception appointments:", error);
-      tbody.innerHTML =
-        '<tr><td colspan="6" class="text-center py-4 text-rose-600">Could not load today’s appointments: ' +
-        escapeHtml(error.message || "Unknown error") +
-        "</td></tr>";
+      const message = "Could not load today’s appointments: " + (error.message || "Unknown error");
+      if (!settings.silent) {
+        renderTableErrorRow(
+          tbody,
+          6,
+          message,
+          "Retry",
+          () => loadManagerReception()
+        );
+      }
       if (status) {
         status.hidden = false;
-        status.textContent = "Reception could not be loaded. Try again in a moment.";
+        status.classList.add("text-bad");
+        status.classList.remove("text-slate2");
+        status.replaceChildren();
+        status.append(el("span", "", "Reception could not be loaded. "));
+        const retry = el(
+          "button",
+          "ml-2 underline font-semibold text-rose-700 hover:text-rose-900 cursor-pointer",
+          "Retry"
+        );
+        retry.type = "button";
+        retry.addEventListener("click", () => { void loadManagerReception(); });
+        status.append(retry);
       }
     }
   }
