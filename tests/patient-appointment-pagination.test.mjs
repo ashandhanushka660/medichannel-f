@@ -31,7 +31,7 @@ test("SPA stores activeAppointments and appointmentHistory separately and render
   assert.match(APP_SOURCE, /appointmentHistoryPage:\s*\{/);
   assert.match(APP_SOURCE, /MC\.myActiveAppointments\(\)/);
   assert.match(APP_SOURCE, /MC\.myAppointmentHistory\(\{\s*page:\s*0,\s*size:\s*historyFetchSize\s*\}\)/);
-  assert.match(APP_SOURCE, /const historyFetchSize = 200;/);
+  assert.match(APP_SOURCE, /const historyFetchSize = 100;/);
   assert.match(APP_SOURCE, /Math\.ceil\(.*\.length \/ 20\)/);
   assert.match(APP_SOURCE, /const combined = \[\s*\.\.\.\(Array\.isArray\(state\.activeAppointments\) \? state\.activeAppointments : \[\]\),\s*\.\.\.\(Array\.isArray\(state\.appointmentHistory\) \? state\.appointmentHistory : \[\]\),?\s*\]/);
 });
@@ -43,8 +43,9 @@ test("live queue and consultation picker resolve from activeAppointments and exa
   assert.match(APP_SOURCE, /async function confirmAppointmentCancel\(appointmentId/);
 });
 
-test("history page clamping, notification coalescing, and in-flight lock are present", () => {
-  assert.match(APP_SOURCE, /normalized\.content\.length === 0 &&\s*page > 0 &&\s*normalized\.totalElements > 0/);
+test("history fetch aggregation, notification coalescing, and in-flight lock are present", () => {
+  assert.match(APP_SOURCE, /for \(let page = 1; page < totalPages; page \+= 1\)/);
+  assert.match(APP_SOURCE, /allHistory = allHistory\.concat\(nextPage\.content\)/);
   assert.match(APP_SOURCE, /function scheduleAppointmentsReload\(options = \{\}\)/);
   assert.match(APP_SOURCE, /if \(reloadState\.inFlight\)/);
   assert.match(APP_SOURCE, /if \(reloadState\.pending\)/);

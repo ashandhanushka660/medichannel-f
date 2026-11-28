@@ -5446,7 +5446,7 @@
     const status = document.querySelector("[data-appointments-status]");
     const tbody = document.querySelector("[data-appointments-list]");
     const empty = document.querySelector("[data-appointments-empty]");
-    const historyFetchSize = 200;
+    const historyFetchSize = 100;
 
     if (status && (!options.silent || !state.appointmentsLoaded)) {
       status.hidden = false;
@@ -5468,30 +5468,27 @@
       }
 
       if (refreshHistory) {
-        let page = requestedPage;
         let normalized = normalizeAppointmentsResponse(historyResult);
         if (!normalized) throw new Error("Unexpected response");
 
-        if (
-          normalized.content.length === 0 &&
-          page > 0 &&
-          normalized.totalElements > 0
-        ) {
-          page = Math.max(0, normalized.totalPages - 1);
-          normalized = normalizeAppointmentsResponse(
+        let allHistory = Array.isArray(normalized.content) ? [...normalized.content] : [];
+        const totalPages = Math.max(1, Number(normalized.totalPages) || 1);
+        for (let page = 1; page < totalPages; page += 1) {
+          const nextPage = normalizeAppointmentsResponse(
             await MC.myAppointmentHistory({ page, size: historyFetchSize })
           );
-          if (!normalized) throw new Error("Unexpected response");
+          if (!nextPage) throw new Error("Unexpected response");
+          if (Array.isArray(nextPage.content)) allHistory = allHistory.concat(nextPage.content);
         }
 
-        state.appointmentHistory = normalized.content;
+        state.appointmentHistory = allHistory;
         state.appointmentHistoryPage = {
-          page: normalized.page,
-          size: normalized.size,
-          totalElements: normalized.totalElements,
-          totalPages: normalized.totalPages,
-          first: normalized.first,
-          last: normalized.last,
+          page: 0,
+          size: historyFetchSize,
+          totalElements: allHistory.length,
+          totalPages: 1,
+          first: true,
+          last: true,
         };
       }
 
