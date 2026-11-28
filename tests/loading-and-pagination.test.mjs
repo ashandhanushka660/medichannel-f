@@ -21,11 +21,10 @@ test("static app shows a turning circular wheel with loading text", () => {
   assert.match(HTML, /\.mc-spinner\{[^}]*border-radius:50%;animation:app-spin/);
 });
 
-test("static lists and paged requests use 25 records per page", () => {
+test("static lists and paged requests use expected page sizes", () => {
   assert.match(APP, /const pageSize = 25;/);
-  assert.match(APP, /size: 25,/);
-  assert.doesNotMatch(APP, /const pageSize = (?:5|6|10);/);
-  assert.doesNotMatch(APP, /size: (?:5|6|10),/);
+  assert.match(APP, /const pageSize = 20;\n\s+const pages = Math\.max\(1, Math\.ceil\(items\.length \/ pageSize\)\);\n\s+const page = Math\.min\(Math\.max\(state\.directory\.page \|\| 0, 0\), pages - 1\);/);
+  assert.match(APP, /MC\.pagedNotices\(\{\n\s+page: state\.publicNoticesPage,\n\s+size: 5,\n\s+\}\)/);
 });
 
 test("static post-load status reports Loaded or No data only when empty", () => {

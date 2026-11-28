@@ -1001,11 +1001,38 @@
    * estimated start time so delays and cancellations are reflected here too.
    */
   function appointmentSlot(value) {
-    const start = value && value.estimatedConsultationTime;
     const minutes = Number(value && value.minutesPerPatient) || SLOT_MINUTES;
+    let start = value && value.estimatedConsultationTime;
+
+    if (!start) {
+      const sessionDate = value && value.sessionDate;
+      const sessionStart = value && value.sessionStartTime;
+      const number = Number(value && value.appointmentNumber);
+      if (sessionDate && sessionStart && Number.isFinite(number) && number > 0) {
+        const baseMatch = String(sessionDate + "T" + sessionStart).match(
+          /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/
+        );
+        if (baseMatch) {
+          const base = new Date(
+            Date.UTC(
+              Number(baseMatch[1]),
+              Number(baseMatch[2]) - 1,
+              Number(baseMatch[3]),
+              Number(baseMatch[4]),
+              Number(baseMatch[5])
+            )
+          );
+          base.setUTCMinutes(base.getUTCMinutes() + (number - 1) * minutes);
+          start = base.toISOString();
+        }
+      }
+    }
+
     if (!start) return { range: "—", finish: "—", minutes };
 
-    const match = String(start).match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+    const match = String(start).match(
+      /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/
+    );
     if (!match) return { range: formatTime(start), finish: "—", minutes };
 
     const clock = new Date(
@@ -1017,8 +1044,8 @@
         Number(match[5])
       )
     );
-    const finishHour = String(clock.getUTCHours()).padStart(2, "0");
-    const finishMinute = String(clock.getUTCMinutes()).padStart(2, "0");
+    const startHour = String(clock.getUTCHours()).padStart(2, "0");
+    const startMinute = String(clock.getUTCMinutes()).padStart(2, "0");
     clock.setUTCMinutes(clock.getUTCMinutes() + minutes);
     const end =
       String(clock.getUTCHours()).padStart(2, "0") +
@@ -1026,7 +1053,7 @@
       String(clock.getUTCMinutes()).padStart(2, "0");
 
     return {
-      range: finishHour + ":" + finishMinute + "–" + end,
+      range: startHour + ":" + startMinute + "–" + end,
       finish: end,
       minutes,
     };
@@ -3955,7 +3982,7 @@
     try {
       const result = await MC.pagedNotices({
         page: state.publicNoticesPage,
-        size: 25,
+        size: 5,
       });
       const content =
         result && Array.isArray(result.content) ? result.content : [];
@@ -3983,18 +4010,19 @@
           (notice) => !isHiddenPublicNotice(notice)
         );
         const allVisible = state.publicNotices;
+        const noticesPageSize = 5;
         state.publicNoticesTotalPages = Math.max(
           1,
-          Math.ceil(allVisible.length / 25)
+          Math.ceil(allVisible.length / noticesPageSize)
         );
         let page = Math.min(
           Math.max(state.publicNoticesPage, 0),
           state.publicNoticesTotalPages - 1
         );
-        let visible = allVisible.slice(page * 25, page * 25 + 25);
+        let visible = allVisible.slice(page * noticesPageSize, page * noticesPageSize + noticesPageSize);
         if (!visible.length && page > 0) {
           page -= 1;
-          visible = allVisible.slice(page * 25, page * 25 + 25);
+          visible = allVisible.slice(page * noticesPageSize, page * noticesPageSize + noticesPageSize);
         }
         state.publicNoticesPage = page;
         state.publicNotices = visible;
@@ -4138,7 +4166,7 @@
           : "No data — No doctors are published yet. Please check back shortly.";
     }
 
-    const pageSize = 25;
+    const pageSize = 20;
     const pages = Math.max(1, Math.ceil(items.length / pageSize));
     const page = Math.min(Math.max(state.directory.page || 0, 0), pages - 1);
     state.directory.page = page;
