@@ -146,7 +146,7 @@ export default function AdminUsers() {
     <Workspace
       role="admin"
       title="Staff Accounts"
-      description="Create and manage doctor accounts securely."
+      description="Create and manage doctor accounts."
     >
       <div className="space-y-6">
         <section className="card">
@@ -154,7 +154,6 @@ export default function AdminUsers() {
             <h2 className="text-lg font-bold text-slate-900">Create a doctor account</h2>
             <p className="mt-1 text-sm text-slate-500">
               Enter the doctor&apos;s professional details and set an initial password.
-              The password is securely hashed by the backend before it is stored.
             </p>
           </div>
 

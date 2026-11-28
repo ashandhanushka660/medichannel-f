@@ -395,7 +395,7 @@ test("an unpaid online consultation explains why the room stays locked", () => {
   );
   assert.match(
     APP_SOURCE,
-    /It unlocks once payment is recorded and your doctor opens the chat\./
+    /This consultation room unlocks once payment is recorded and your doctor opens the chat\./
   );
 });
 

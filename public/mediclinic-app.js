@@ -8229,13 +8229,13 @@
     if (note) {
       if (active) {
         note.textContent =
-          "Messages are stored securely. The doctor can complete the consultation at any time.";
+          "The doctor can complete the consultation at any time.";
       } else if (appointment.status === "COMPLETED") {
         note.textContent =
           "This consultation has ended, so the chat is read-only. Your summary remains available.";
       } else {
         note.textContent =
-          "Your consultation room is private to you and your doctor. It unlocks once payment is recorded and your doctor opens the chat.";
+          "This consultation room unlocks once payment is recorded and your doctor opens the chat.";
       }
     }
 
@@ -9961,7 +9961,7 @@
     if (note) {
       note.textContent = isDoctor
         ? "The doctor account is active immediately and can sign in with this password."
-        : "The account is active immediately. Share the password securely; the user can change it after signing in.";
+        : "The account is active immediately. The user can change it after signing in.";
     }
   }
 

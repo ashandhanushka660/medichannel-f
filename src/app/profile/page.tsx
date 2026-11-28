@@ -142,7 +142,7 @@ export default function ProfilePage() {
         </h2>
         <p className="mt-2 text-sm text-slate-500">
           {hasProfile
-            ? "Your details are stored securely and are used for your appointments."
+            ? "Your details are used for your appointments."
             : "Your account is registered, but profile setup is still required."}
         </p>
 
