@@ -1175,11 +1175,15 @@
     return nav;
   }
 
+  // Every in-progress message gets the same turning wheel - including button
+  // actions such as "Saving…" and "Publishing…", not only "Loading…".
+  const LOADING_TEXT = /^(?:loading|creating|saving|publishing|withdrawing|deleting|starting|completing|scheduling|refreshing|searching|booking|updating|sending|connecting|restoring|processing|please wait)\b|\bloading\b/i;
+
   function setStatus(node, message, isError) {
     if (!node) return;
     const next = message || "";
     const changed = node.textContent !== next;
-    if (!isError && /loading/i.test(next)) {
+    if (!isError && LOADING_TEXT.test(next)) {
       node.replaceChildren(loadingNode(next));
     } else {
       node.textContent = next;
@@ -1188,6 +1192,57 @@
     node.classList.toggle("text-bad", Boolean(isError));
     node.classList.toggle("text-slate2", !isError);
     if (changed && message) animateStateChange(node);
+  }
+
+  // One small wheel for all requests in flight. It covers the gap before a
+  // page renders its own status (and background wake-up calls), so there is
+  // never a silent wait anywhere in the interface.
+  function installGlobalLoadingIndicator() {
+    if (typeof window === "undefined" || typeof window.fetch !== "function") {
+      return;
+    }
+    const indicator = el("div", "mc-global-loading");
+    indicator.setAttribute("role", "status");
+    indicator.setAttribute("aria-live", "polite");
+    indicator.hidden = true;
+    indicator.append(spinnerNode(true), el("span", "", "Loading…"));
+    document.body.appendChild(indicator);
+
+    const nativeFetch = window.fetch.bind(window);
+    let active = 0;
+    const sync = () => {
+      indicator.hidden = active === 0;
+    };
+
+    window.fetch = function (...args) {
+      active += 1;
+      sync();
+      return Promise.resolve(nativeFetch(...args)).finally(() => {
+        active = Math.max(0, active - 1);
+        sync();
+      });
+    };
+  }
+
+  // Page/interface transition wheel. It is shown as soon as the route
+  // changes and removed on the next frame, when the view's own loading
+  // statuses take over.
+  let routeLoadingNode = null;
+  function setRouteLoading(title) {
+    if (!routeLoadingNode) {
+      routeLoadingNode = el("div", "mc-route-loading");
+      routeLoadingNode.setAttribute("role", "status");
+      routeLoadingNode.setAttribute("aria-live", "polite");
+      routeLoadingNode.append(spinnerNode(), el("span", "mc-route-loading-label", "Loading…"));
+      document.body.appendChild(routeLoadingNode);
+    }
+    if (!title) {
+      routeLoadingNode.hidden = true;
+      return;
+    }
+    const label = routeLoadingNode.querySelector(".mc-route-loading-label");
+    if (label) label.textContent = "Opening " + title + "…";
+    routeLoadingNode.hidden = false;
   }
 
   // ---------------------------------------------------------------
@@ -2092,6 +2147,7 @@
     const changed = activeView !== targetId;
 
     if (changed) {
+      setRouteLoading(view.dataset.title || "page");
       if (activeView === "doctor" && state.doctor.pollTimer) {
         clearInterval(state.doctor.pollTimer);
         state.doctor.pollTimer = null;
@@ -2223,6 +2279,9 @@
 
     if (changed || settings.force) {
       enterView(targetId);
+    }
+    if (changed) {
+      requestAnimationFrame(() => setRouteLoading(null));
     }
   }
 
@@ -2886,7 +2945,6 @@
     updateSessionsPagination();
 
     if (status) {
-      status.textContent = "Loading available sessions…";
       setLoadingStatus(status, "Loading available sessions…");
     }
 
@@ -7182,9 +7240,8 @@
     const requestedSize = (state.doctor.historyPage && state.doctor.historyPage.size) || 20;
 
     if (status) {
-      status.hidden = false;
       status.classList.remove("hidden", "text-bad");
-      status.textContent = "Loading past appointments…";
+      setLoadingStatus(status, "Loading past appointments…");
     }
 
     try {
@@ -13495,6 +13552,7 @@
     showView(target.id, target.panel, { force: true });
   }, 15000);
 
+  installGlobalLoadingIndicator();
   void wakeBackend();
   void initializeApp();
 })();

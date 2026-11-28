@@ -8,6 +8,18 @@ export class ApiError extends Error {
   }
 }
 
+/** Broadcast request activity so the shared wheel can cover every call. */
+async function trackRequest<T>(task: () => Promise<T>): Promise<T> {
+  if (typeof window === "undefined") return task();
+
+  window.dispatchEvent(new Event("mc:request-start"));
+  try {
+    return await task();
+  } finally {
+    window.dispatchEvent(new Event("mc:request-end"));
+  }
+}
+
 export async function apiRequest<T>(
   endpoint: string,
   options: RequestInit = {}
@@ -42,13 +54,15 @@ export async function apiRequest<T>(
     }
   }
 
-  const response = await fetch(`/api/backend/${endpoint.replace(/^\/+/, "")}`, {
-    ...options,
-    credentials: "same-origin",
-    headers: requestHeaders,
-    cache: "no-store",
-    signal,
-  });
+  const response = await trackRequest(() =>
+    fetch(`/api/backend/${endpoint.replace(/^\/+/, "")}`, {
+      ...options,
+      credentials: "same-origin",
+      headers: requestHeaders,
+      cache: "no-store",
+      signal,
+    })
+  );
 
   if (!response.ok) {
     const text = await response.text();

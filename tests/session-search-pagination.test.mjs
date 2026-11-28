@@ -56,7 +56,7 @@ test("8. Filters persist while paging", () => {
 
 test("9. Loading state", () => {
   assert.match(APP_SOURCE, /sessionSearchState\.loading = true;/);
-  assert.match(APP_SOURCE, /status\.textContent = "Loading available sessions…";/);
+  assert.match(APP_SOURCE, /setLoadingStatus\(status, "Loading available sessions…"\);/);
 });
 
 test("10. Empty state", () => {
