@@ -25,10 +25,11 @@ test("booking confirmation shows booking time, queue place, slot and finish", ()
 });
 
 test("my appointments repeats the queue place, booking time and slot", () => {
-  assert.match(HTML, /<th>Queue, time &amp; slot<\/th>/);
-  assert.match(APP, /"Queue #" \+ appointment\.appointmentNumber/);
-  assert.match(APP, /"Booked " \+ formatInstant\(appointment\.bookedAt\)/);
-  assert.match(APP, /"Slot " \+ allocation\.range \+ " · finishes "/);
+  assert.match(HTML, /data-appointments-list class="grid gap-3"/);
+  assert.match(APP, /detail\(\s*"Queue number",/);
+  assert.match(APP, /appointment\.appointmentNumber != null\s*\?\s*"#" \+ appointment\.appointmentNumber/);
+  assert.match(APP, /detail\(\s*"Booked at",\s*appointment\.bookedAt \? formatInstant\(appointment\.bookedAt\)/);
+  assert.match(APP, /allocation\.range \+ " · finishes " \+ allocation\.finish/);
 });
 
 test("patient queue card also shows the live slot and finish time", () => {

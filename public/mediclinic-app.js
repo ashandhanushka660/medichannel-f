@@ -4075,6 +4075,48 @@
     });
   }
 
+  /**
+   * Blue informational notices can be dismissed for the current tab only.
+   * sessionStorage preserves the choice across view changes and reloads in
+   * this tab without carrying it into other tabs or future visits.
+   */
+  function hydrateDismissibleNotices() {
+    document.querySelectorAll("[data-dismissible-notice]").forEach((notice) => {
+      if (notice.dataset.dismissibleReady === "true") return;
+      const key = notice.getAttribute("data-dismissible-notice");
+      if (!key) return;
+      notice.dataset.dismissibleReady = "true";
+
+      const storageKey = "mc_notice_dismissed_" + key;
+      const hide = () => {
+        notice.hidden = true;
+        notice.style.display = "none";
+      };
+
+      let dismissed = false;
+      try {
+        dismissed = sessionStorage.getItem(storageKey) === "1";
+      } catch {}
+      if (dismissed) {
+        hide();
+        return;
+      }
+
+      const close = el("button", "mc-notice-dismiss", "×");
+      close.type = "button";
+      close.setAttribute("aria-label", "Dismiss message");
+      close.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        hide();
+        try {
+          sessionStorage.setItem(storageKey, "1");
+        } catch {}
+      });
+      notice.append(close);
+    });
+  }
+
   // ---------------------------------------------------------------
   // Guest doctor directory
   // ---------------------------------------------------------------
@@ -5195,17 +5237,19 @@
     stopPatientQueuePolling();
   }
 
-  function activeAppointment(list) {
+  function isActiveAppointment(item) {
     const today = todayISO();
+    return Boolean(
+      item &&
+        item.sessionDate === today &&
+        item.appointmentNumber &&
+        ["BOOKED", "CHECKED_IN", "ARRIVED", "IN_CONSULTATION"].includes(item.status)
+    );
+  }
 
+  function activeAppointment(list) {
     return (list || [])
-      .filter(
-        (item) =>
-          item &&
-          item.sessionDate === today &&
-          item.appointmentNumber &&
-          ["BOOKED", "CHECKED_IN", "ARRIVED", "IN_CONSULTATION"].includes(item.status)
-      )
+      .filter(isActiveAppointment)
       .sort((a, b) =>
         String(a.sessionStartTime || "").localeCompare(
           String(b.sessionStartTime || "")
@@ -5586,22 +5630,22 @@
   }
 
   function renderAppointments(list) {
-    const tbody = document.querySelector("[data-appointments-list]");
-    if (!tbody) return;
+    const container = document.querySelector("[data-appointments-list]");
+    if (!container) return;
 
     const previousStates = new Map(
-      Array.from(tbody.querySelectorAll("tr[data-motion-appointment]")).map(
-        (row) => [
-          row.dataset.motionAppointment,
+      Array.from(container.querySelectorAll("[data-motion-appointment]")).map(
+        (node) => [
+          node.dataset.motionAppointment,
           {
-            status: row.dataset.motionStatus,
-            acceptance: row.dataset.motionAcceptance,
-            payment: row.dataset.motionPayment,
+            status: node.dataset.motionStatus,
+            acceptance: node.dataset.motionAcceptance,
+            payment: node.dataset.motionPayment,
           },
         ]
       )
     );
-    tbody.replaceChildren();
+    container.replaceChildren();
 
     const pageSize = 20;
     const allItems = Array.isArray(list) ? list : [];
@@ -5610,111 +5654,221 @@
     state.appointmentsPage = page;
     const visible = allItems.slice(page * pageSize, (page + 1) * pageSize);
 
-    visible.forEach((appointment) => {
-      const row = document.createElement("tr");
-      const appointmentId = String(appointment.appointmentId || "");
-      const previousState = previousStates.get(appointmentId);
-      row.dataset.motionAppointment = appointmentId;
-      row.dataset.motionStatus = appointment.status || "";
-      row.dataset.motionAcceptance = appointment.acceptanceStatus || "";
-      row.dataset.motionPayment = appointment.paymentStatus || "";
+    const detail = (label, value) => {
+      const node = el("div", "grid gap-0.5 min-w-0");
+      node.append(
+        el("p", "text-xs font-semibold uppercase tracking-wide text-mute", label)
+      );
+      if (Array.isArray(value)) {
+        const body = el("div", "grid gap-0.5");
+        value.filter(Boolean).forEach((line, index) =>
+          body.append(
+            el(
+              "span",
+              index === 0
+                ? "text-sm text-ink font-semibold"
+                : "text-xs text-slate2",
+              String(line)
+            )
+          )
+        );
+        node.append(body);
+      } else {
+        node.append(
+          el(
+            "p",
+            "text-sm text-ink font-semibold",
+            value == null || value === "" ? "—" : String(value)
+          )
+        );
+      }
+      return node;
+    };
 
-      const allocation = appointmentSlot(appointment);
-      const cells = [
-        [referenceOf(appointment.bookingReference), "Booking ref"],
-        [appointment.doctorName ? doctorName(appointment) : "—", "Doctor"],
-        [
-          [
-            appointment.appointmentNumber != null
-              ? "Queue #" + appointment.appointmentNumber
-              : "",
+    visible.forEach((appointment) => {
+      const appointmentId = String(appointment.appointmentId || "");
+      const card = el(
+        "article",
+        "rounded-xl border border-line bg-white p-4 sm:p-5 shadow-sm grid gap-3"
+      );
+      const previousState = previousStates.get(appointmentId);
+      card.dataset.motionAppointment = appointmentId;
+      card.dataset.motionStatus = appointment.status || "";
+      card.dataset.motionAcceptance = appointment.acceptanceStatus || "";
+      card.dataset.motionPayment = appointment.paymentStatus || "";
+      card.dataset.appointmentNumber = String(appointment.appointmentNumber || "");
+      card.dataset.sessionId = String(appointment.sessionId || "");
+
+      const header = el("div", "flex flex-wrap items-start justify-between gap-3");
+      const heading = el("div", "grid gap-0.5 min-w-0");
+      heading.append(
+        el(
+          "p",
+          "text-xs font-semibold uppercase tracking-wider text-mute",
+          "Booking ref " + referenceOf(appointment.bookingReference)
+        )
+      );
+      heading.append(
+        el(
+          "h3",
+          "text-base font-bold text-ink",
+          appointment.doctorName ? doctorName(appointment) : "Doctor"
+        )
+      );
+      if (appointment.specialisation || appointment.roomNumber) {
+        heading.append(
+          el(
+            "p",
+            "text-xs text-slate2",
             [
-              formatDate(appointment.sessionDate),
-              formatTime(appointment.sessionStartTime),
+              appointment.specialisation || "General",
+              appointment.roomNumber ? "Room " + appointment.roomNumber : "",
             ]
               .filter(Boolean)
-              .join(" "),
-            appointment.bookedAt
-              ? "Booked " + formatInstant(appointment.bookedAt)
-              : "",
-            allocation.range !== "—"
-              ? "Slot " + allocation.range + " · finishes " + allocation.finish
-              : "",
-          ].filter(Boolean),
-          "When",
-        ],
-        [
-          appointment.consultationType === "ONLINE" ? "Online" : "Physical",
-          "Visit type",
-        ],
-      ];
+              .join(" · ")
+          )
+        );
+      }
 
-      cells.forEach(([value, label]) => {
-        const cell = document.createElement("td");
-        cell.dataset.label = label;
-        if (Array.isArray(value)) {
-          value.forEach((line, index) => {
-            cell.append(
-              el(
-                "div",
-                index === 0
-                  ? "font-semibold text-ink"
-                  : "text-xs text-mute",
-                line
-              )
-            );
-          });
-        } else {
-          cell.textContent = String(value);
-        }
-        row.append(cell);
-      });
-
-      const statusCell = document.createElement("td");
-      statusCell.dataset.label = "Status";
-      const statusWrap = document.createElement("div");
-      statusWrap.className = "flex flex-col gap-1 items-start";
+      const statusWrap = el("div", "flex flex-wrap items-center justify-end gap-1.5");
       statusWrap.append(appointmentBadge(appointment.status));
       if (appointment.acceptanceStatus === "ACCEPTED") {
-        statusWrap.append(badge("Doctor Accepted", "green"));
+        statusWrap.append(badge("Doctor accepted", "green"));
       } else if (appointment.status === "BOOKED") {
-        statusWrap.append(badge("Pending Acceptance", "orange"));
+        statusWrap.append(badge("Pending acceptance", "orange"));
       }
-      statusCell.append(statusWrap);
-      row.append(statusCell);
       if (
         previousState &&
-        (previousState.status !== row.dataset.motionStatus ||
-          previousState.acceptance !== row.dataset.motionAcceptance)
+        (previousState.status !== card.dataset.motionStatus ||
+          previousState.acceptance !== card.dataset.motionAcceptance)
       ) {
         animateStateChange(statusWrap);
       }
+      header.append(heading, statusWrap);
+      card.append(header);
 
-      const paymentCell = document.createElement("td");
-      paymentCell.dataset.label = "Payment";
-      paymentCell.textContent =
+      const allocation = appointmentSlot(appointment);
+      const reason = appointment.reason || appointment.reasonForVisit;
+      const fee = money(appointment.consultationFeeLkr);
+      const paymentDetail = detail(
+        "Payment",
         appointment.paymentStatus === "PAID"
-          ? "Paid" +
-            (appointment.paymentMethod
-              ? " · " +
-                appointment.paymentMethod.charAt(0) +
-                appointment.paymentMethod.slice(1).toLowerCase()
-              : "")
+          ? [
+              "Paid" +
+                (appointment.paymentMethod
+                  ? " · " + titleCase(appointment.paymentMethod)
+                  : ""),
+              fee,
+            ]
           : appointment.paymentStatus === "REFUNDED"
-            ? "Refunded"
-            : "Not paid yet";
-      if (
-        previousState &&
-        previousState.payment !== row.dataset.motionPayment
-      ) {
-        animateStateChange(paymentCell);
+            ? ["Refunded", fee]
+            : ["Not paid yet", fee]
+      );
+      if (previousState && previousState.payment !== card.dataset.motionPayment) {
+        animateStateChange(paymentDetail);
       }
-      row.append(paymentCell);
 
-      const actions = document.createElement("td");
-      actions.dataset.label = "Actions";
-      actions.className = "flex flex-wrap items-center justify-end gap-2";
+      const details = [
+        detail(
+          "Queue number",
+          appointment.appointmentNumber != null
+            ? "#" + appointment.appointmentNumber
+            : null
+        ),
+        detail("Session date", formatDate(appointment.sessionDate)),
+        detail("Start time", formatTime(appointment.sessionStartTime)),
+        detail(
+          "Allocated slot",
+          allocation.range !== "—"
+            ? allocation.range + " · finishes " + allocation.finish
+            : null
+        ),
+        detail(
+          "Booked at",
+          appointment.bookedAt ? formatInstant(appointment.bookedAt) : null
+        ),
+        detail(
+          "Visit type",
+          appointment.consultationType === "ONLINE"
+            ? "Online"
+            : appointment.consultationType === "PHYSICAL"
+              ? "Physical"
+              : null
+        ),
+        paymentDetail,
+      ];
+      if (reason) details.push(detail("Reason for visit", reason));
 
+      const timeline = [];
+      if (appointment.checkedInAt) {
+        timeline.push("Checked in " + formatInstant(appointment.checkedInAt));
+      }
+      if (appointment.arrivedAt) {
+        timeline.push("Arrived " + formatInstant(appointment.arrivedAt));
+      }
+      if (appointment.doctorAcceptedAt) {
+        timeline.push(
+          "Doctor accepted " + formatInstant(appointment.doctorAcceptedAt)
+        );
+      }
+      if (appointment.consultationStartedAt) {
+        timeline.push(
+          "Consultation started " + formatInstant(appointment.consultationStartedAt)
+        );
+      }
+      if (appointment.consultationCompletedAt) {
+        timeline.push(
+          "Completed " + formatInstant(appointment.consultationCompletedAt)
+        );
+      }
+      if (appointment.cancelledAt) {
+        timeline.push("Cancelled " + formatInstant(appointment.cancelledAt));
+      }
+      if (appointment.cancellationReason) {
+        timeline.push("Reason: " + appointment.cancellationReason);
+      }
+      if (appointment.status === "NO_SHOW") timeline.push("Marked as no-show");
+      if (appointment.delayMinutes) {
+        timeline.push("Delayed by " + appointment.delayMinutes + " min");
+      }
+      if (timeline.length) details.push(detail("Visit timeline", timeline));
+
+      const detailGrid = el("div", "grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3");
+      details.forEach((node) => detailGrid.append(node));
+      card.append(detailGrid);
+
+      // Active visits get a live queue strip driven by the same cached poll/WS
+      // summary used by the top queue card. Past records stay compact.
+      if (isActiveAppointment(appointment)) {
+        const stripWrap = el(
+          "div",
+          "rounded-lg border border-line bg-snow/60 p-3 grid gap-1"
+        );
+        stripWrap.append(
+          el("p", "text-xs font-semibold uppercase tracking-wide text-mute", "Live queue")
+        );
+        const strip = el("div", "flex flex-wrap items-end gap-1 sm:gap-1.5");
+        strip.dataset.appointmentQueueStrip = "";
+        strip.dataset.queueStrip = "";
+        strip.setAttribute("role", "img");
+        stripWrap.append(strip);
+        const queues = state.sessionQueues || {};
+        const summary = appointment.sessionId
+          ? queues[appointment.sessionId]
+          : null;
+        const summaryLive =
+          summary && summary.nowServing != null
+            ? Number(summary.nowServing)
+            : NaN;
+        const live =
+          Number.isFinite(summaryLive) && summaryLive > 0
+            ? summaryLive
+            : Number(appointment.appointmentNumber);
+        renderQueueStripInto(strip, appointment.appointmentNumber, live);
+        card.append(stripWrap);
+      }
+
+      const actions = el("div", "flex flex-wrap items-center gap-2 pt-1");
       if (
         appointment.paymentStatus !== "PAID" &&
         ["BOOKED"].includes(appointment.status) &&
@@ -5760,7 +5914,9 @@
 
       if (
         appointment.acceptanceStatus === "ACCEPTED" ||
-        ["IN_CONSULTATION", "COMPLETED", "BOOKED", "CHECKED_IN", "ARRIVED"].includes(appointment.status)
+        ["IN_CONSULTATION", "COMPLETED", "BOOKED", "CHECKED_IN", "ARRIVED"].includes(
+          appointment.status
+        )
       ) {
         const online = appointment.consultationType === "ONLINE";
         const consultLabel =
@@ -5778,7 +5934,10 @@
           appointment.appointmentId
         );
         if (online && appointment.status === "IN_CONSULTATION") {
-          consultButton.setAttribute("data-join-online", appointment.appointmentId);
+          consultButton.setAttribute(
+            "data-join-online",
+            appointment.appointmentId
+          );
         }
         actions.append(consultButton);
       }
@@ -5792,17 +5951,16 @@
         appointment.appointmentId
       );
       const cancelWrap = el("span", "inline-flex", "");
-      cancelWrap.title = appointment.status === "CANCELLED"
-        ? "This appointment is already cancelled"
-        : "Cancel this appointment";
+      cancelWrap.title =
+        appointment.status === "CANCELLED"
+          ? "This appointment is already cancelled"
+          : "Cancel this appointment";
       cancelWrap.append(cancelButton);
       actions.append(cancelWrap);
 
       // Cleared rows disappear only from this participant's history view.
       // Active appointments can never be cleared.
-      if (
-        ["COMPLETED", "NO_SHOW", "CANCELLED"].includes(appointment.status)
-      ) {
+      if (["COMPLETED", "NO_SHOW", "CANCELLED"].includes(appointment.status)) {
         actions.append(
           actionButton(
             "Clear from history",
@@ -5813,8 +5971,8 @@
         );
       }
 
-      row.append(actions);
-      tbody.append(row);
+      card.append(actions);
+      container.append(card);
     });
 
     renderAppointmentsPagination(allItems.length);
@@ -5838,8 +5996,18 @@
     return button;
   }
 
+  /**
+   * The bundled vendor Tailwind CSS does not generate .bg-red-600 or
+   * .bg-blue-500, so colour is applied with a dedicated !important class AND
+   * an inline style. Inline styles win over the compiled utility sheet, and
+   * the custom class protects against later stylesheet rewrites.
+   */
   function renderQueueStrip(card, patientNumber, liveNumber) {
-    const strip = card.querySelector("[data-queue-strip]");
+    const strip = card && card.querySelector("[data-queue-strip]");
+    renderQueueStripInto(strip, patientNumber, liveNumber);
+  }
+
+  function renderQueueStripInto(strip, patientNumber, liveNumber) {
     if (!strip) return;
 
     const patient = Number(patientNumber);
@@ -5872,9 +6040,9 @@
           ? "h-11 w-11 sm:h-12 sm:w-12 text-sm sm:text-base font-bold"
           : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
       const tone = isLive
-        ? "border-red-600 bg-red-600 text-white shadow-md"
+        ? "border-red-600 bg-red-600 text-white shadow-md mc-live-queue-circle"
         : isPatient
-          ? "border-blue-500 bg-blue-500 text-white shadow-sm"
+          ? "border-blue-500 bg-blue-500 text-white shadow-sm mc-patient-queue-circle"
           : "border-line bg-white text-slate2";
 
       const circle = el(
@@ -5882,6 +6050,17 @@
         "inline-flex shrink-0 items-center justify-center rounded-full border-2 " + size + " " + tone,
         String(value)
       );
+      if (isLive) {
+        circle.setAttribute(
+          "style",
+          "background-color:#ff0000;border-color:#ff0000;color:#fff"
+        );
+      } else if (isPatient) {
+        circle.setAttribute(
+          "style",
+          "background-color:#2563eb;border-color:#2563eb;color:#fff"
+        );
+      }
       circle.setAttribute("aria-hidden", "true");
       if (isLive) circle.dataset.liveQueueNumber = String(live);
       if (isPatient) circle.dataset.patientQueueNumber = String(patient);
@@ -5901,12 +6080,27 @@
         ? "h-7 w-7 text-[10px] font-bold"
         : "h-5 w-5 text-[9px] font-semibold";
       const tone = isLive
-        ? "border-red-600 bg-red-600 text-white shadow-sm"
+        ? "border-red-600 bg-red-600 text-white shadow-sm mc-live-queue-circle"
         : "border-line bg-white text-slate2";
-      html += '<span class="inline-flex shrink-0 items-center justify-center rounded-full border ' + size + ' ' + tone + '" aria-hidden="true">' + value + '</span>';
+      const inline = isLive
+        ? ' style="background-color:#ff0000;border-color:#ff0000;color:#fff"'
+        : "";
+      html += '<span class="inline-flex shrink-0 items-center justify-center rounded-full border ' + size + ' ' + tone + '"' + inline + ' aria-hidden="true">' + value + '</span>';
     }
     html += '</div>';
     return html;
+  }
+
+  /** Refresh the per-record live queue strips used by My Appointments. */
+  function updateAppointmentQueueStrips(liveNumber) {
+    document.querySelectorAll("[data-appointment-queue-strip]").forEach((strip) => {
+      const card = strip.closest("[data-motion-appointment]");
+      renderQueueStripInto(
+        strip,
+        card ? card.dataset.appointmentNumber : null,
+        liveNumber
+      );
+    });
   }
 
   async function refreshPatientQueue(knownList) {
@@ -5955,6 +6149,19 @@
     const liveNumber = summary && summary.nowServing != null
       ? Number(summary.nowServing)
       : Number(number);
+
+    // Cache the summary so per-record strips in My Appointments can re-render
+    // from the same poll/WS data without another round trip.
+    if (summary && current.sessionId) {
+      state.sessionQueues[current.sessionId] = {
+        nowServing: summary.nowServing,
+        nextNumber: summary.nextNumber,
+        remainingAppointments: summary.remainingAppointments,
+        maxAppointments: summary.maxAppointments,
+        status: summary.status,
+      };
+    }
+    updateAppointmentQueueStrips(liveNumber);
 
     document.querySelectorAll("[data-patient-queue-card]").forEach((card) => {
       const wasHidden = card.hidden;
@@ -6025,6 +6232,14 @@
         const number = Number(current.appointmentNumber);
         const liveNumber = payload.nowServing != null ? Number(payload.nowServing) : null;
         if (!Number.isFinite(liveNumber) || liveNumber <= 0) return;
+
+        if (current.sessionId) {
+          const cached = state.sessionQueues[current.sessionId] || {};
+          cached.nowServing = liveNumber;
+          if (payload.nextNumber != null) cached.nextNumber = payload.nextNumber;
+          state.sessionQueues[current.sessionId] = cached;
+        }
+        updateAppointmentQueueStrips(liveNumber);
 
         document.querySelectorAll("[data-patient-queue-card]").forEach((card) => {
           setMotionText(
@@ -13765,6 +13980,7 @@
   }
   setupPublicScrollReveals();
   ensureNoticesNav();
+  hydrateDismissibleNotices();
   // ---------------------------------------------------------------
   // Boot
   // ---------------------------------------------------------------

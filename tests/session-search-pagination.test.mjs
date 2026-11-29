@@ -553,9 +553,22 @@ function setupAppHarness(mcOverrides = {}) {
     ["mc_tab_user", JSON.stringify({ id: "user-1", role: "CUSTOMER", email: "patient@test.lk" })],
   ]);
 
+  // Pin the clock outside the 11:00-13:00 clinic break so booking tests are
+  // deterministic regardless of when the suite runs.
+  const FIXED_NOW = new Date("2026-11-29T04:30:00Z").getTime();
+  class FixedDate extends Date {
+    constructor(...args) {
+      if (args.length === 0) super(FIXED_NOW);
+      else super(...args);
+    }
+    static now() {
+      return FIXED_NOW;
+    }
+  }
+
   const sandbox = {
     console,
-    Date,
+    Date: FixedDate,
     Math,
     JSON,
     Intl,
