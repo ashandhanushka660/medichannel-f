@@ -46,6 +46,12 @@ test("footer includes link to Notices", () => {
   );
 });
 
+test("site footer is pushed to the bottom on short pages", () => {
+  assert.match(HTML, /html\{min-height:100%\}body\{min-height:100vh;display:flex;flex-direction:column\}body>footer\{margin-top:auto\}/);
+  assert.match(HTML, /<footer class="bg-ink text-slate-300">/);
+  assert.doesNotMatch(HTML, /<footer class="mt-8 bg-ink/);
+});
+
 test("inline boot script recognizes #notices and #public-notices-panel without screen flicker", () => {
   assert.match(
     HTML,

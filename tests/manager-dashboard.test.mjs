@@ -211,3 +211,25 @@ test("7. Operational workflow actions invalidate manager dashboard cache", () =>
     "Incoming notification must invalidate manager dashboard for MANAGER role"
   );
 });
+
+test("8. Manager dashboard panel entry always loads figures and today's sessions", () => {
+  const matches = [
+    ...APP_SOURCE.matchAll(
+      /if \((?:link\.hash|active\.id) === "#?manager-d"[^\n]*\) \{\s*void loadManagerDashboard\(\{ force: true \}\);\s*void loadManagerDashboardSessions\(\{ page: 0 \}\);\s*\}/g
+    ),
+  ];
+  assert.equal(
+    matches.length,
+    2,
+    "both panel entry paths must explicitly load dashboard figures and sessions"
+  );
+
+  const freshBlock = APP_SOURCE.slice(
+    APP_SOURCE.indexOf("if (!settings.force && fresh)"),
+    APP_SOURCE.indexOf("if (dashboardRequest) return dashboardRequest;")
+  );
+  assert.match(
+    freshBlock,
+    /void loadManagerDashboardSessions\(\{\s*page: state\.manager\.dashboardSessionsPage \|\| 0,\s*\}\);/
+  );
+});

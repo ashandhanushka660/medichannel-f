@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import Footer from "@/components/common/footer";
 import { LoadingIndicator } from "@/components/common/loading-indicator";
 import { verifyWorkspaceSession } from "@/lib/workspace-session";
 
@@ -120,7 +121,7 @@ export default function Workspace({
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="flex min-h-screen flex-col bg-slate-50">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b bg-white px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
         <Link href="/" className="text-lg font-extrabold text-blue-700 sm:text-xl">
           MediChannel
@@ -137,7 +138,7 @@ export default function Workspace({
         </div>
       </header>
 
-      <div className="mx-auto grid min-w-0 max-w-7xl gap-4 px-3 py-5 sm:gap-6 sm:px-4 sm:py-7 md:grid-cols-[230px_1fr]">
+      <div className="mx-auto grid min-w-0 max-w-7xl flex-1 gap-4 px-3 py-5 sm:gap-6 sm:px-4 sm:py-7 md:grid-cols-[230px_1fr]">
         <aside className="card h-fit min-w-0">
           <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400 md:mb-4">
             Navigation
@@ -163,6 +164,7 @@ export default function Workspace({
           {children}
         </main>
       </div>
+      <Footer />
     </div>
   );
 }

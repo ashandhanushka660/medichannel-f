@@ -1895,6 +1895,7 @@
 
     if (link.hash === "#manager-d" || link.hash === "#manager") {
       void loadManagerDashboard({ force: true });
+      void loadManagerDashboardSessions({ page: 0 });
     }
 
     if (link.hash === "#manager-r" || link.hash === "#manager") {
@@ -1989,6 +1990,7 @@
 
     if (active.id === "manager-d") {
       void loadManagerDashboard({ force: true });
+      void loadManagerDashboardSessions({ page: 0 });
     }
 
     if (active.id === "manager-r" || active.id === "manager") {
@@ -11006,11 +11008,9 @@
     const fresh = Date.now() - dashboardFetchedAt < DASHBOARD_REFRESH_MS;
 
     if (!settings.force && fresh) {
-      if (!dashboardFetchedAt) {
-        void loadManagerDashboardSessions({
-          page: state.manager.dashboardSessionsPage || 0,
-        });
-      }
+      void loadManagerDashboardSessions({
+        page: state.manager.dashboardSessionsPage || 0,
+      });
       return true;
     }
     if (dashboardRequest) return dashboardRequest;
