@@ -72,12 +72,28 @@ test("guest directory shows a large red permanent Welcome Guest banner above the
   const hero = doctors.indexOf('aria-labelledby="directory-heading"');
   assert.ok(banner >= 0 && hero > banner, "banner must appear above the directory hero");
 
-  const bannerMarkup = doctors.slice(Math.max(0, banner - 500), banner + 400);
-  assert.match(bannerMarkup, /data-guest-only class="[^"]*border-2 border-rose-300 bg-rose-50/);
-  assert.match(bannerMarkup, /text-3xl font-extrabold text-rose-800">Welcome Guest/);
+  const bannerStart = doctors.lastIndexOf("<section", banner);
+  const bannerEnd = doctors.indexOf("</section>", banner);
+  assert.ok(bannerStart >= 0 && bannerEnd > banner, "guest banner section was not found");
+  const bannerMarkup = doctors.slice(bannerStart, bannerEnd + "</section>".length);
+
+  assert.match(bannerMarkup, /data-guest-only[^>]*class="mc-guest-welcome"/);
+  assert.match(bannerMarkup, /aria-labelledby="guest-welcome-heading"/);
+  assert.match(bannerMarkup, /id="guest-welcome-heading" class="mc-guest-welcome-title">Welcome Guest<\/h2>/);
+  assert.match(bannerMarkup, /You’re browsing the hospital doctor directory\. Log in to book a session\./);
+  assert.match(bannerMarkup, /href="#login" class="mc-guest-welcome-cta cta">Log in to book/);
   assert.doesNotMatch(bannerMarkup, /data-dismissible-notice/);
   assert.doesNotMatch(bannerMarkup, /pr-9/);
-  assert.match(bannerMarkup, /You’re browsing the hospital doctor directory\. Log in to book a session\./);
+
+  const cssStart = HTML.indexOf(".mc-guest-welcome{");
+  const cssEnd = HTML.indexOf("body:not([data-nav-ready=", cssStart);
+  assert.ok(cssStart >= 0 && cssEnd > cssStart, "guest banner styles were not found");
+  const welcomeCss = HTML.slice(cssStart, cssEnd);
+  assert.match(welcomeCss, /position:relative/);
+  assert.doesNotMatch(welcomeCss, /position:fixed/);
+  assert.match(welcomeCss, /min-height:11\.5rem/);
+  assert.match(welcomeCss, /font-size:clamp\(2\.25rem,5vw,3\.5rem\)/);
+  assert.match(welcomeCss, /linear-gradient\(115deg,var\(--gwc-deep\)/);
 });
 
 test("staff accounts and doctor patient list carry their informational notices", () => {
