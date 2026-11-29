@@ -80,9 +80,10 @@ function runBookingGoto(initialActiveView) {
   return { prevented, state, ...result };
 }
 
-test("booking success button is a real button with a navigation hook", () => {
-  assert.match(HTML_SOURCE, /type="button"\s+data-booking-goto/);
+test("booking success link has a native appointments target and navigation hook", () => {
+  assert.match(HTML_SOURCE, /href="#appointments"\s+data-booking-goto/);
   assert.match(HTML_SOURCE, /View my appointments/);
+  assert.doesNotMatch(HTML_SOURCE, /<button[^>]*data-booking-goto/);
   assert.match(bookingGotoBlock(), /event\.preventDefault\(\)/);
   assert.match(bookingGotoBlock(), /state\.appointmentsPage = 0/);
   assert.match(bookingGotoBlock(), /defaultAppointmentsPage\(\)/);

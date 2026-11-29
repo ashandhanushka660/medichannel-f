@@ -14,6 +14,10 @@ const CONFIG = readFileSync(
   new URL("../next.config.ts", import.meta.url),
   "utf8"
 );
+const CSS = readFileSync(
+  new URL("../public/vendor/mediclinic-tailwind.css", import.meta.url),
+  "utf8"
+);
 
 function section(view) {
   const start = HTML.indexOf(`<section data-view="${view}"`);
@@ -95,8 +99,9 @@ test("guest directory shows a large teal permanent Welcome Guest banner with a g
   assert.match(welcomeCss, /font-size:clamp\(2\.25rem,5vw,3\.5rem\)/);
   assert.match(welcomeCss, /linear-gradient\(115deg,var\(--gwc-deep\)/);
   assert.match(welcomeCss, /--gwc-mid:#226583/);
-  assert.match(welcomeCss, /\.mc-guest-welcome-cta\{[^}]*background:#16a34a;color:#fff/);
-  assert.match(welcomeCss, /\.mc-guest-welcome-cta:hover\{background:#15803d;color:#fff\}/);
+  assert.match(welcomeCss, /\.mc-guest-welcome-cta\{[^}]*border:2px solid #fff;/);
+  assert.match(welcomeCss, /\.mc-guest-welcome-cta\{[^}]*background:rgba\(22,163,74,\.75\);color:#fff/);
+  assert.match(welcomeCss, /\.mc-guest-welcome-cta:hover\{background:rgba\(21,128,61,\.85\);color:#fff\}/);
   assert.doesNotMatch(welcomeCss, /#7f1d1d|#be123c|#e11d48|#9f1239|color:#226583/);
 });
 
@@ -113,5 +118,28 @@ test("staff accounts and doctor patient list carry their informational notices",
   assert.match(
     doctor,
     /you can view the patients’ sessions and accept or decline them\./
+  );
+});
+
+test("primary navigation links are larger, bolder and higher contrast", () => {
+  const navs = HTML.match(/<nav aria-label="Pages"[\s\S]*?<\/nav>/g) || [];
+  assert.equal(navs.length, 9, "every static view should have the Pages nav");
+
+  const links = navs.flatMap(
+    (nav) => nav.match(/<a\s[^>]*href="#[^"]+"[^>]*>/g) || []
+  );
+  assert.ok(links.length >= 80, "expected the full navigation in every view");
+
+  links.forEach((link) => {
+    assert.match(link, /text-sm lg:text-base/);
+    assert.match(link, /font-extrabold/);
+    assert.match(link, /tracking-wide/);
+    assert.match(link, /bg-brand text-white|text-ink hover:bg-snow hover:text-brand/);
+  });
+
+  assert.ok(CSS.includes(".font-extrabold{font-weight:800}"));
+  assert.match(CSS, /\.hover\\:text-brand:hover\{[^}]*color:rgb\(43 122 158/);
+  assert.ok(
+    CSS.includes(".lg\\:text-base{font-size:1rem;line-height:1.5rem}")
   );
 });
