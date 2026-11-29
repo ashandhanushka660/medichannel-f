@@ -2498,6 +2498,8 @@
     // The pre-paint boot script applies the cached role; this authoritative
     // pass may correct it once /me resolves. Reveal nav only afterwards.
     document.body.dataset.navReady = "true";
+
+    renderDoctorNextButton();
   }
 
   function setSession(user, token) {
@@ -7147,6 +7149,168 @@
     }
   }
 
+  /**
+   * The Next patient action belongs to the doctor console only. It is never
+   * rendered in the shared patient consultation window, and its click handler
+   * re-checks the session role before calling the advancing endpoint.
+   */
+  function findDoctorActiveConsultation() {
+    if (!S || S.role !== "DOCTOR") return null;
+
+    const candidates = [];
+    const add = (item) => {
+      if (
+        item &&
+        item.status === "IN_CONSULTATION" &&
+        !candidates.some((candidate) => candidate === item)
+      ) {
+        candidates.push(item);
+      }
+    };
+
+    add(state.consult.appointment);
+    [
+      state.doctor.queue && state.doctor.queue.appointments,
+      state.doctor.sessionAppointments,
+      state.doctor.allAppointments,
+    ].forEach((pool) => {
+      if (Array.isArray(pool)) pool.forEach(add);
+    });
+
+    if (!candidates.length) return null;
+
+    return candidates.sort((a, b) => {
+      const date = String(a.sessionDate || "").localeCompare(
+        String(b.sessionDate || "")
+      );
+      if (date) return date;
+      const time = String(
+        a.startTime || a.sessionStartTime || ""
+      ).localeCompare(String(b.startTime || b.sessionStartTime || ""));
+      if (time) return time;
+      const number = (a.appointmentNumber || 0) - (b.appointmentNumber || 0);
+      if (number) return number;
+      return String(a.appointmentId || "").localeCompare(
+        String(b.appointmentId || "")
+      );
+    })[0];
+  }
+
+  function setDoctorNextLoading(nextBtn, loading) {
+    if (!nextBtn) return;
+
+    const nextLabel = nextBtn.querySelector("[data-doctor-next-label]");
+    const nextSpinner = nextBtn.querySelector("[data-doctor-next-spinner]");
+
+    nextBtn.dataset.loading = loading ? "true" : "false";
+    nextBtn.setAttribute("aria-busy", loading ? "true" : "false");
+    if (nextLabel) {
+      nextLabel.textContent = loading ? "Moving…" : "Next patient";
+    }
+    if (nextSpinner) nextSpinner.hidden = !loading;
+  }
+
+  function renderDoctorNextButton() {
+    const nextBtn = document.querySelector(
+      '[data-view="doctor"] [data-doctor-next-consult]'
+    );
+    if (!nextBtn) return;
+
+    if (!S || S.role !== "DOCTOR") {
+      nextBtn.hidden = true;
+      nextBtn.disabled = true;
+      return;
+    }
+
+    nextBtn.hidden = false;
+    const active = findDoctorActiveConsultation();
+    const loading = nextBtn.dataset.loading === "true";
+    nextBtn.disabled = loading || !active;
+    nextBtn.title = active
+      ? "Complete this consultation and call the next patient"
+      : "Available while a consultation is in progress";
+  }
+
+  async function completeAndAdvanceFromDoctor(nextBtn) {
+    if (!nextBtn || !S || S.role !== "DOCTOR") return;
+    if (nextBtn.dataset.loading === "true") return;
+
+    const active = findDoctorActiveConsultation();
+    if (!active) {
+      renderDoctorNextButton();
+      return;
+    }
+
+    nextBtn.disabled = true;
+    setDoctorNextLoading(nextBtn, true);
+
+    try {
+      const result = await MC.completeAndAdvance(active.appointmentId);
+      const completed = result.completed || active;
+
+      active.status = "COMPLETED";
+      state.doctor.selected = completed;
+
+      if (result.queue) {
+        state.doctor.queue = result.queue;
+        if (result.queue.sessionId) {
+          state.doctor.sessionId = result.queue.sessionId;
+        }
+        const session =
+          state.doctor.sessions.find(
+            (item) => item.sessionId === state.doctor.sessionId
+          ) || null;
+        [$("doctor-session-select"), $("doctor-queue-session-select")].forEach(
+          (select) => {
+            if (select && state.doctor.sessionId) {
+              select.value = state.doctor.sessionId;
+            }
+          }
+        );
+        renderDoctorHeader(session, result.queue);
+        renderDoctorStats(result.queue);
+        renderDoctorRows(result.queue, session);
+      }
+
+      if (result.next) {
+        setAppMessage(
+          "Now serving #" + result.next.appointmentNumber + ".",
+          "success"
+        );
+        state.consult.requestedId = result.next.appointmentId;
+        state.consult.appointmentId = result.next.appointmentId;
+      } else if (result.paymentRequired) {
+        setAppMessage(
+          "The next patient has not paid yet — collect payment before starting.",
+          "error"
+        );
+        state.consult.requestedId = completed.appointmentId;
+        state.consult.appointmentId = completed.appointmentId;
+      } else {
+        setAppMessage(
+          "Consultation completed. Waiting for the next check-in.",
+          "success"
+        );
+        state.consult.requestedId = completed.appointmentId;
+        state.consult.appointmentId = completed.appointmentId;
+      }
+
+      await refreshConsultationRoom();
+      if (!result.queue) {
+        void loadDoctorQueue(state.doctor.sessionId, { silent: true });
+      }
+      void loadDoctorHistory();
+    } catch (err) {
+      setAppMessage(
+        (err && err.message) || "Could not move to the next patient",
+        "error"
+      );
+    } finally {
+      setDoctorNextLoading(nextBtn, false);
+      renderDoctorNextButton();
+    }
+  }
+
   function renderDoctorHeader(session, queue) {
     const title = document.querySelector("[data-doctor-session-title]");
     const meta = document.querySelector("[data-doctor-session-meta]");
@@ -7195,6 +7359,8 @@
         animateStateChange(statusBadge);
       }
     }
+
+    renderDoctorNextButton();
   }
 
   function renderDoctorStats(queue) {
@@ -8715,87 +8881,6 @@
       };
     }
 
-    const nextBtn = document.querySelector("[data-doctor-next-consult]");
-    if (nextBtn) {
-      const nextLabel = nextBtn.querySelector("[data-doctor-next-label]");
-      const nextSpinner = nextBtn.querySelector("[data-doctor-next-spinner]");
-      const setNextLoading = (loading) => {
-        if (nextLabel) {
-          nextLabel.textContent = loading ? "Moving…" : "Next patient";
-        }
-        if (nextSpinner) nextSpinner.hidden = !loading;
-        nextBtn.setAttribute("aria-busy", loading ? "true" : "false");
-      };
-
-      // Keep the action in the doctor's consultation toolbar for the whole
-      // session. Only its availability follows the live consultation state,
-      // so a completed room never hides the control during a refresh.
-      nextBtn.hidden = !(S && S.role === "DOCTOR");
-      const canAdvance = Boolean(
-        S &&
-          S.role === "DOCTOR" &&
-          appointment.status === "IN_CONSULTATION"
-      );
-      nextBtn.disabled = !canAdvance;
-      nextBtn.title = canAdvance
-        ? "Complete this consultation and call the next patient"
-        : "Available while this consultation is in progress";
-      nextBtn.onclick = async () => {
-        if (!canAdvance) return;
-        nextBtn.disabled = true;
-        setNextLoading(true);
-        try {
-          const result = await MC.completeAndAdvance(
-            appointment.appointmentId
-          );
-          const completed = result.completed || appointment;
-
-          appointment.status = "COMPLETED";
-          state.doctor.selected = completed;
-          if (result.queue) state.doctor.queue = result.queue;
-
-          if (result.next) {
-            setAppMessage(
-              "Now serving #" + result.next.appointmentNumber + ".",
-              "success"
-            );
-            state.consult.requestedId = result.next.appointmentId;
-            state.consult.appointmentId = result.next.appointmentId;
-          } else if (result.paymentRequired) {
-            setAppMessage(
-              "The next patient has not paid yet — collect payment before starting.",
-              "error"
-            );
-            state.consult.requestedId = completed.appointmentId;
-            state.consult.appointmentId = completed.appointmentId;
-          } else {
-            setAppMessage(
-              "Consultation completed. Waiting for the next check-in.",
-              "success"
-            );
-            state.consult.requestedId = completed.appointmentId;
-            state.consult.appointmentId = completed.appointmentId;
-          }
-
-          await refreshConsultationRoom();
-          void loadDoctorHistory();
-        } catch (err) {
-          setAppMessage(
-            (err && err.message) || "Could not move to the next patient",
-            "error"
-          );
-        } finally {
-          setNextLoading(false);
-          nextBtn.disabled = !(
-            S &&
-            S.role === "DOCTOR" &&
-            state.consult.appointment &&
-            state.consult.appointment.status === "IN_CONSULTATION"
-          );
-        }
-      };
-    }
-
     const editNotesBtn = document.querySelector("[data-doctor-edit-notes]");
     if (editNotesBtn) {
       editNotesBtn.hidden = !(S && S.role === "DOCTOR");
@@ -9316,7 +9401,7 @@
 
         // A status event for the previous room can arrive after the doctor
         // has moved to the next patient. Never let it overwrite the new
-        // room's status, which used to hide the Next patient button.
+        // room's toolbar state.
         const eventId = String(payload.appointmentId || id);
         const openId = String(state.consult.appointment.appointmentId || id);
         if (eventId !== openId) return;
@@ -13445,6 +13530,15 @@
 
     if (event.target.closest("[data-doctor-refresh]")) {
       void loadDoctorQueue(state.doctor.sessionId);
+      return;
+    }
+
+    const doctorNextBtn = event.target.closest("[data-doctor-next-consult]");
+    if (doctorNextBtn) {
+      event.preventDefault();
+      if (S && S.role === "DOCTOR") {
+        void completeAndAdvanceFromDoctor(doctorNextBtn);
+      }
       return;
     }
 
