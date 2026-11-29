@@ -108,14 +108,17 @@ test("informational notices are dismissible for the tab session only", () => {
   assert.deepEqual(
     tagged.sort(),
     [
+      'data-dismissible-notice="admin-staff-accounts"',
       'data-dismissible-notice="appointments-clear-history"',
       'data-dismissible-notice="booking-queue-info"',
       'data-dismissible-notice="consult-readonly"',
       'data-dismissible-notice="doctor-clear-history"',
+      'data-dismissible-notice="doctor-patient-list"',
+      'data-dismissible-notice="guest-welcome"',
       'data-dismissible-notice="manager-create-password"',
     ].sort()
   );
-  assert.doesNotMatch(section("admin"), /data-dismissible-notice/);
+  assert.match(section("admin"), /data-dismissible-notice="admin-staff-accounts"/);
 
   assert.match(APP, /function hydrateDismissibleNotices\(\)/);
   assert.match(APP, /"mc_notice_dismissed_" \+ key/);

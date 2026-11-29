@@ -2465,6 +2465,10 @@
       link.hidden = !home;
       if (home) link.href = "#" + home;
     });
+
+    // The pre-paint boot script applies the cached role; this authoritative
+    // pass may correct it once /me resolves. Reveal nav only afterwards.
+    document.body.dataset.navReady = "true";
   }
 
   function setSession(user, token) {
