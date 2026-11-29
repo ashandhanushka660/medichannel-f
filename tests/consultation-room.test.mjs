@@ -78,11 +78,26 @@ test("doctors get a next-patient action in the consultation window", () => {
   assert.ok(consultIndex >= 0 && nextIndex > consultIndex);
   assert.match(HTML, /data-doctor-next-consult[\s\S]{0,260}>Next patient</);
   assert.match(APP, /querySelector\("\[data-doctor-next-consult\]"\)/);
+  assert.match(APP, /nextBtn\.hidden = !\(S && S\.role === "DOCTOR"\)/);
+  assert.match(APP, /nextBtn\.disabled = !canAdvance/);
+  assert.match(APP, /MC\.completeAndAdvance\(\s*appointment\.appointmentId\s*\)/);
+});
+
+test("the next-patient action stays in the doctor's toolbar after advancing", () => {
+  assert.match(APP, /nextBtn\.hidden = !\(S && S\.role === "DOCTOR"\)/);
   assert.match(
     APP,
-    /S\.role === "DOCTOR" &&\s*appointment\.status === "IN_CONSULTATION"/
+    /state\.consult\.appointment\.status === "IN_CONSULTATION"/
   );
-  assert.match(APP, /MC\.completeAndAdvance\(\s*appointment\.appointmentId\s*\)/);
+  assert.match(APP, /state\.consult\.requestedId = result\.next\.appointmentId/);
+  assert.match(APP, /state\.consult\.appointmentId = result\.next\.appointmentId/);
+  assert.match(APP, /await refreshConsultationRoom\(\)/);
+});
+
+test("stale status events cannot overwrite the newly opened consultation room", () => {
+  assert.match(APP, /const eventId = String\(payload\.appointmentId \|\| id\)/);
+  assert.match(APP, /const openId = String\(state\.consult\.appointment\.appointmentId \|\| id\)/);
+  assert.match(APP, /if \(eventId !== openId\) return;/);
 });
 
 test("the next patient is opened in the same consultation window", () => {
@@ -110,6 +125,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130b/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130b/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130c/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130c/);
 });

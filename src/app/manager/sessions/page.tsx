@@ -46,10 +46,85 @@ function formatTime(value: string | null | undefined) {
   return value ? value.slice(0, 5) : "—";
 }
 
-function formatQueue(session: ManagerSession) {
-  if (session.nowServing != null) return `Now serving #${session.nowServing}`;
-  if (session.nextNumber != null) return `Starts at #${session.nextNumber}`;
-  return "—";
+function QueueStrip({ live }: { live: number }) {
+  const start = Math.max(1, live - 3);
+  const end = start + 6;
+  const numbers = Array.from({ length: end - start + 1 }, (_, index) => start + index);
+
+  return (
+    <div
+      className="inline-flex flex-wrap items-center gap-2 mt-2 px-2 py-1.5 rounded-xl bg-sky-50 border border-sky-200 shadow-sm"
+      role="img"
+      aria-label={`Live queue ${live}`}
+    >
+      {numbers.map((value) => {
+        const isLive = value === live;
+        return (
+          <span
+            key={value}
+            className={`inline-flex shrink-0 items-center justify-center rounded-full border ${
+              isLive
+                ? "h-9 w-9 text-[10px] font-extrabold border-red-600 bg-red-600 text-white shadow-sm"
+                : "h-8 w-8 text-[11px] font-bold border-slate-200 bg-white text-slate-600 shadow-sm"
+            }`}
+            style={
+              isLive
+                ? {
+                    backgroundColor: "#ff0000",
+                    borderColor: "#ff0000",
+                    color: "#fff",
+                  }
+                : undefined
+            }
+            aria-hidden="true"
+          >
+            {value}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+function QueueCell({ session }: { session: ManagerSession }) {
+  const nowServing = session.nowServing ?? null;
+  const nextNumber = session.nextNumber ?? null;
+
+  if (nowServing == null && nextNumber == null) {
+    return <span className="text-xs font-medium text-slate-500">—</span>;
+  }
+
+  if (session.status === "COMPLETED") {
+    return <span className="text-xs font-medium text-slate-500">Completed</span>;
+  }
+
+  if (session.status === "CANCELLED") {
+    return <span className="text-xs font-medium text-rose-600">Cancelled</span>;
+  }
+
+  const live = nowServing ?? nextNumber ?? 1;
+  const badge =
+    nowServing != null ? (
+      <span className="inline-flex w-fit items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-extrabold bg-amber-50 text-amber-900 border border-amber-300 shadow-sm">
+        <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+        Now serving #{nowServing}
+      </span>
+    ) : session.status === "IN_PROGRESS" ? (
+      <span className="inline-flex w-fit items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-bold bg-purple-100 text-purple-800 border border-purple-200 shadow-sm">
+        In queue: #{nextNumber ?? 1}
+      </span>
+    ) : (
+      <span className="inline-flex w-fit items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-bold bg-sky-100 text-sky-800 border border-sky-200 shadow-sm">
+        Starts at #{nextNumber ?? 1}
+      </span>
+    );
+
+  return (
+    <div className="grid gap-1">
+      {badge}
+      <QueueStrip live={live} />
+    </div>
+  );
 }
 
 const weekLabels: Record<number, string> = {
@@ -259,7 +334,9 @@ export default function ManagerSessions() {
                           ? "Online Room"
                           : "—")}
                     </td>
-                    <td className="py-3 pr-3">{formatQueue(session)}</td>
+                    <td className="py-3 pr-3">
+                      <QueueCell session={session} />
+                    </td>
                     <td className="py-3 pr-3 text-right">
                       {session.remainingAppointments ?? "—"} /{" "}
                       {session.maxAppointments ?? "—"}

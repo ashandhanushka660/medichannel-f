@@ -34,7 +34,7 @@ test("live queue circle is solid red through a custom class and inline style", (
 });
 
 test("miniature queue strips use the same solid red live circle", () => {
-  const start = APP.indexOf("function miniQueueStripHTML(liveNumber) {");
+  const start = APP.indexOf("function miniQueueStripHTML(liveNumber, emphasis = false) {");
   const end = APP.indexOf("\n  function ", start + 1);
   const fn = APP.slice(start, end < 0 ? APP.length : end);
   assert.match(fn, /mc-live-queue-circle/);

@@ -397,3 +397,17 @@ test("escapeHtml neutralises markup from API values", () => {
   );
   assert.equal(UI.escapeHtml(null), "");
 });
+
+test("scheduled and active session rows use a larger highlighted queue strip", () => {
+  assert.match(
+    APP_SOURCE,
+    /function miniQueueStripHTML\(liveNumber, emphasis = false\)/
+  );
+  assert.match(APP_SOURCE, /miniQueueStripHTML\(live, true\)/);
+  assert.match(APP_SOURCE, /bg-sky-50 border border-sky-200 shadow-sm/);
+  assert.match(APP_SOURCE, /h-9 w-9 text-\[10px\] font-extrabold/);
+  assert.match(APP_SOURCE, /h-8 w-8 text-\[11px\] font-bold/);
+  assert.match(APP_SOURCE, /text-sm font-extrabold bg-amber-50/);
+  assert.match(APP_SOURCE, /text-sm font-bold bg-purple-100/);
+  assert.match(APP_SOURCE, /text-sm font-bold bg-sky-100/);
+});

@@ -6077,20 +6077,29 @@
     }
   }
 
-  function miniQueueStripHTML(liveNumber) {
+  function miniQueueStripHTML(liveNumber, emphasis = false) {
     const live = Number(liveNumber);
     if (!Number.isFinite(live) || live <= 0) return "";
     const start = Math.max(1, live - 3);
     const end = start + 6;
-    let html = '<div class="inline-flex items-end gap-0.5 sm:gap-1 mt-1" role="img" aria-label="Live queue ' + escapeHtml(String(live)) + '">';
+    const wrapper = emphasis
+      ? "inline-flex flex-wrap items-center gap-2 mt-2 px-2 py-1.5 rounded-xl bg-sky-50 border border-sky-200 shadow-sm"
+      : "inline-flex items-end gap-0.5 sm:gap-1 mt-1";
+    let html = '<div class="' + wrapper + '" role="img" aria-label="Live queue ' + escapeHtml(String(live)) + '">';
     for (let value = start; value <= end; value += 1) {
       const isLive = value === live;
       const size = isLive
-        ? "h-7 w-7 text-[10px] font-bold"
-        : "h-5 w-5 text-[9px] font-semibold";
+        ? (emphasis
+            ? "h-9 w-9 text-[10px] font-extrabold"
+            : "h-7 w-7 text-[10px] font-bold")
+        : (emphasis
+            ? "h-8 w-8 text-[11px] font-bold"
+            : "h-5 w-5 text-[9px] font-semibold");
       const tone = isLive
         ? "border-red-600 bg-red-600 text-white shadow-sm mc-live-queue-circle"
-        : "border-line bg-white text-slate2";
+        : emphasis
+          ? "border-line bg-white text-slate2 shadow-sm"
+          : "border-line bg-white text-slate2";
       const inline = isLive
         ? ' style="background-color:#ff0000;border-color:#ff0000;color:#fff"'
         : "";
@@ -8702,12 +8711,21 @@
 
     const nextBtn = document.querySelector("[data-doctor-next-consult]");
     if (nextBtn) {
-      nextBtn.hidden = !(
+      // Keep the action in the doctor's consultation toolbar for the whole
+      // session. Only its availability follows the live consultation state,
+      // so a completed room never hides the control during a refresh.
+      nextBtn.hidden = !(S && S.role === "DOCTOR");
+      const canAdvance = Boolean(
         S &&
-        S.role === "DOCTOR" &&
-        appointment.status === "IN_CONSULTATION"
+          S.role === "DOCTOR" &&
+          appointment.status === "IN_CONSULTATION"
       );
+      nextBtn.disabled = !canAdvance;
+      nextBtn.title = canAdvance
+        ? "Complete this consultation and call the next patient"
+        : "Available while this consultation is in progress";
       nextBtn.onclick = async () => {
+        if (!canAdvance) return;
         try {
           nextBtn.disabled = true;
           const result = await MC.completeAndAdvance(
@@ -8750,7 +8768,12 @@
             "error"
           );
         } finally {
-          nextBtn.disabled = false;
+          nextBtn.disabled = !(
+            S &&
+            S.role === "DOCTOR" &&
+            state.consult.appointment &&
+            state.consult.appointment.status === "IN_CONSULTATION"
+          );
         }
       };
     }
@@ -9272,6 +9295,13 @@
       "/topic/appointments/" + id + "/status",
       async (payload) => {
         if (!payload || !state.consult.appointment) return;
+
+        // A status event for the previous room can arrive after the doctor
+        // has moved to the next patient. Never let it overwrite the new
+        // room's status, which used to hide the Next patient button.
+        const eventId = String(payload.appointmentId || id);
+        const openId = String(state.consult.appointment.appointmentId || id);
+        if (eventId !== openId) return;
 
         const previous = state.consult.appointment.status;
         state.consult.appointment.status = payload.status;
@@ -10737,15 +10767,15 @@
     const queueNow = session.nowServing != null ? session.nowServing : session.queue?.nowServing;
     const queueNext = session.nextNumber != null ? session.nextNumber : session.queue?.nextNumber;
     const live = queueNow != null ? queueNow : queueNext;
-    const strip = miniQueueStripHTML(live);
+    const strip = miniQueueStripHTML(live, true);
     if (queueNow != null) {
-      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-amber-900 border border-amber-300 shadow-xs"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>Now serving #${escapeHtml(queueNow)}</span>${strip}</div>`;
+      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-extrabold bg-amber-50 text-amber-900 border border-amber-300 shadow-sm"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>Now serving #${escapeHtml(queueNow)}</span>${strip}</div>`;
     }
     if (session.status === "IN_PROGRESS") {
-      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-1.5 px-2 py-0.5 rounded text-xs font-semibold bg-purple-50 text-purple-800 border border-purple-200">In queue: #${escapeHtml(queueNext != null ? queueNext : 1)}</span>${strip}</div>`;
+      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-bold bg-purple-100 text-purple-800 border border-purple-200 shadow-sm">In queue: #${escapeHtml(queueNext != null ? queueNext : 1)}</span>${strip}</div>`;
     }
     if (session.status === "OPEN" || session.status === "SCHEDULED") {
-      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200">Starts at #${escapeHtml(queueNext != null ? queueNext : 1)}</span>${strip}</div>`;
+      return `<div class="grid gap-1"><span class="inline-flex w-fit items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-bold bg-sky-100 text-sky-800 border border-sky-200 shadow-sm">Starts at #${escapeHtml(queueNext != null ? queueNext : 1)}</span>${strip}</div>`;
     }
     if (session.status === "COMPLETED") {
       return `<span class="text-xs text-slate2 font-medium">Completed</span>`;

@@ -38,6 +38,24 @@ test("Next.js manager sessions renders scheduled and active sessions with paging
   assert.doesNotMatch(SESSIONS, /Create, edit, delay and cancel physical or online sessions\./);
 });
 
+test("Next.js manager sessions renders an emphasized queue badge and numbered strip", () => {
+  assert.match(SESSIONS, /function QueueStrip\(/);
+  assert.match(SESSIONS, /function QueueCell\(/);
+  assert.match(SESSIONS, /<QueueCell session=\{session\} \/>/);
+  assert.match(SESSIONS, /const start = Math\.max\(1, live - 3\)/);
+  assert.match(SESSIONS, /const end = start \+ 6/);
+  assert.match(SESSIONS, /bg-sky-50 border border-sky-200 shadow-sm/);
+  assert.match(SESSIONS, /h-9 w-9 text-\[10px\] font-extrabold/);
+  assert.match(SESSIONS, /h-8 w-8 text-\[11px\] font-bold/);
+  assert.match(SESSIONS, /backgroundColor: "#ff0000"/);
+  assert.match(SESSIONS, /borderColor: "#ff0000"/);
+  assert.match(SESSIONS, /color: "#fff"/);
+  assert.match(SESSIONS, /Now serving #\{nowServing\}/);
+  assert.match(SESSIONS, /In queue: #\{nextNumber \?\? 1\}/);
+  assert.match(SESSIONS, /Starts at #\{nextNumber \?\? 1\}/);
+  assert.doesNotMatch(SESSIONS, /\{formatQueue\(session\)\}/);
+});
+
 test("authenticated workspace keeps its footer at the bottom", () => {
   assert.match(WORKSPACE, /import Footer from "@\/components\/common\/footer";/);
   assert.match(WORKSPACE, /<div className="flex min-h-screen flex-col bg-slate-50">/);
