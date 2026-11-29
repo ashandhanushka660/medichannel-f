@@ -47,7 +47,7 @@ test("appointment records are rendered first, directly under the heading", () =>
   const heading = appointments.indexOf("Your visits, past and upcoming");
   const records = appointments.indexOf("data-appointments-list");
   const notice = appointments.indexOf('data-dismissible-notice="appointments-clear-history"');
-  const help = appointments.indexOf("You can cancel any of your appointments");
+  const help = appointments.indexOf("You can cancel an unpaid appointment until three hours");
   assert.ok(heading >= 0 && records > heading, "records must follow the heading");
   assert.ok(notice > records, "clear-history notice must sit below the records");
   assert.ok(help > records, "help text must sit below the records");
@@ -114,7 +114,6 @@ test("informational notices are dismissible for the tab session only", () => {
       'data-dismissible-notice="consult-readonly"',
       'data-dismissible-notice="doctor-clear-history"',
       'data-dismissible-notice="doctor-patient-list"',
-      'data-dismissible-notice="guest-welcome"',
       'data-dismissible-notice="manager-create-password"',
     ].sort()
   );
@@ -125,5 +124,6 @@ test("informational notices are dismissible for the tab session only", () => {
   assert.match(APP, /setAttribute\("aria-label", "Dismiss message"\)/);
   assert.match(APP, /sessionStorage\.getItem\(storageKey\)/);
   assert.match(APP, /sessionStorage\.setItem\(storageKey, "1"\)/);
-  assert.match(APP, /ensureNoticesNav\(\);\s*hydrateDismissibleNotices\(\);/);
+  assert.match(APP, /setupPublicScrollReveals\(\);\s*hydrateDismissibleNotices\(\);/);
+  assert.doesNotMatch(APP, /ensureNoticesNav/);
 });

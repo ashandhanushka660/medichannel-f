@@ -324,13 +324,26 @@ test("the profile identity header shows a circular picture and right-aligned acc
   assert.match(header, /text-right/);
 });
 
-test("every appointment row has an active cancel action with a reason dialog", () => {
-  assert.doesNotMatch(APP_SOURCE, /cancelButton\.disabled = true/);
-  assert.doesNotMatch(APP_SOURCE, /data-cancel-help/);
-  assert.match(APP_SOURCE, /"cancel-appointment",\s*appointment\.appointmentId/);
+test("BR-07: only eligible unpaid bookings offer a cancel action", () => {
+  assert.match(APP_SOURCE, /const PATIENT_CANCEL_HOURS = 3;/);
+  assert.match(APP_SOURCE, /function patientCanCancel\(appointment\)/);
+  assert.match(APP_SOURCE, /status !== "BOOKED"/);
+  assert.match(APP_SOURCE, /paymentStatus !== "PENDING"/);
+  assert.match(APP_SOURCE, /Date\.now\(\) <= deadline\.getTime\(\)/);
+
+  const start = APP_SOURCE.indexOf("if (patientCanCancel(appointment)) {");
+  const end = APP_SOURCE.indexOf("// Cleared rows disappear", start);
+  assert.ok(start >= 0 && end > start, "cancel action must be eligibility-gated");
+  const block = APP_SOURCE.slice(start, end);
+  assert.match(block, /"cancel-appointment",\s*appointment\.appointmentId/);
+  assert.match(block, /Cancellation closed · less than three hours/);
+
+  assert.doesNotMatch(APP_SOURCE, /Demo rule: patients can cancel any/);
   assert.match(APP_SOURCE, /Reason for cancellation/);
   assert.match(APP_SOURCE, /"Confirm"/);
   assert.match(APP_SOURCE, /"Deny"/);
+  assert.match(APP_SOURCE, /until three hours before the session/);
+  assert.match(APP_SOURCE, /cancelled visits stay in your history/i);
   assert.match(APP_SOURCE, /MC\.cancelAppointment\(appointmentId, reason\)/);
   assert.match(API_SOURCE, /cancelAppointment\(appointmentId, reason\)/);
   assert.match(API_SOURCE, /body: \{ reason \}/);

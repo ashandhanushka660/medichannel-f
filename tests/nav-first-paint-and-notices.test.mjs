@@ -66,13 +66,18 @@ test("render applies authoritative roles then reveals the navigation", () => {
   assert.match(APP, /function hydrateDismissibleNotices\(\)/);
 });
 
-test("guest directory shows a Welcome Guest banner above the hero", () => {
+test("guest directory shows a large red permanent Welcome Guest banner above the hero", () => {
   const doctors = section("doctors");
   const banner = doctors.indexOf("Welcome Guest");
   const hero = doctors.indexOf('aria-labelledby="directory-heading"');
   assert.ok(banner >= 0 && hero > banner, "banner must appear above the directory hero");
-  assert.match(doctors, /data-guest-only data-dismissible-notice="guest-welcome"/);
-  assert.match(doctors, /You’re browsing the hospital doctor directory\. Log in to book a session\./);
+
+  const bannerMarkup = doctors.slice(Math.max(0, banner - 500), banner + 400);
+  assert.match(bannerMarkup, /data-guest-only class="[^"]*border-2 border-rose-300 bg-rose-50/);
+  assert.match(bannerMarkup, /text-3xl font-extrabold text-rose-800">Welcome Guest/);
+  assert.doesNotMatch(bannerMarkup, /data-dismissible-notice/);
+  assert.doesNotMatch(bannerMarkup, /pr-9/);
+  assert.match(bannerMarkup, /You’re browsing the hospital doctor directory\. Log in to book a session\./);
 });
 
 test("staff accounts and doctor patient list carry their informational notices", () => {

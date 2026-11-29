@@ -90,6 +90,10 @@ test("all search and filter dropdowns remain closed on initial page load", () =>
   assert.doesNotMatch(HTML, /data-notification-popover\b/);
   assert.doesNotMatch(HTML, /data-notification-bell\b/);
   assert.doesNotMatch(HTML, /data-notification-wrapper\b/);
+  assert.doesNotMatch(APP, /data-notices-nav\b/);
+  assert.doesNotMatch(APP, /🔔/);
+  // The plain nav link remains; only the injected bell button was removed.
+  assert.match(HTML, /href="#notices"[^>]*>Notices</);
 });
 
 test("searchable dropdown opens only after deliberate pointer or key interaction", () => {

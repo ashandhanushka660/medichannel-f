@@ -26,6 +26,10 @@ test("notification bell disclosure UI is removed from the system", () => {
   assert.doesNotMatch(HTML, /data-notification-bell/);
   assert.doesNotMatch(HTML, /data-notification-wrapper/);
   assert.doesNotMatch(HTML, /data-notification-popover/);
+  assert.doesNotMatch(APP, /data-notices-nav/);
+  assert.doesNotMatch(APP, /ensureNoticesNav/);
+  assert.doesNotMatch(APP, /🔔/);
+  assert.match(HTML, /href="#notices"[^>]*>Notices</);
 });
 
 test("native dialogs are opened through a focus-restoring helper", () => {

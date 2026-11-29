@@ -57,6 +57,8 @@
   const MAX_PATIENTS_PER_DAY = 60;
   const PHYSICAL_BOOKING_CLOSE_MINUTES = 60;
   const ONLINE_BOOKING_CLOSE_MINUTES = 30;
+  // BR-07: an unpaid booking may be cancelled until 3 hours before the start.
+  const PATIENT_CANCEL_HOURS = 3;
   const CLINIC_WINDOWS = [
     { start: MORNING_START, end: MORNING_END, label: "Morning" },
     { start: EVENING_START, end: EVENING_END, label: "Evening" },
@@ -1484,6 +1486,31 @@
   function bookingClosed(session) {
     const deadline = bookingDeadline(session);
     return deadline ? Date.now() >= deadline.getTime() : false;
+  }
+
+  // BR-07 helpers. Session times in appointment responses are Asia/Colombo
+  // wall-clock values, so reuse sessionStart() with the appointment's fields.
+  function appointmentStart(appointment) {
+    if (!appointment || !appointment.sessionDate) return null;
+    return sessionStart({
+      sessionDate: appointment.sessionDate,
+      startTime: appointment.sessionStartTime,
+    });
+  }
+
+  function patientCancellationDeadline(appointment) {
+    const start = appointmentStart(appointment);
+    return start
+      ? new Date(start.getTime() - PATIENT_CANCEL_HOURS * 3600000)
+      : null;
+  }
+
+  function patientCanCancel(appointment) {
+    if (!appointment || appointment.status !== "BOOKED") return false;
+    if (appointment.paymentStatus !== "PENDING") return false;
+    const deadline = patientCancellationDeadline(appointment);
+    // Inclusive at the deadline: the backend rejects only when now is after it.
+    return Boolean(deadline && Date.now() <= deadline.getTime());
   }
 
   // ---------------------------------------------------------------
@@ -4040,45 +4067,6 @@
     }
   }
 
-  // Global notices button: an elongated pill in every header that jumps
-  // straight to the hospital notices section. No dropdown/popover.
-  function scrollToPublicNotices() {
-    state.publicNoticesLoaded = false;
-    const scrollPanel = () => {
-      ensurePublicNoticesPanel()?.scrollIntoView({ behavior: "smooth", block: "start" });
-    };
-    if (activeView === "welcome") {
-      void loadPublicNotices({ force: true });
-      requestAnimationFrame(scrollPanel);
-      return;
-    }
-    location.hash = "notices";
-  }
-
-  function ensureNoticesNav() {
-    views.forEach((view) => {
-      const header = view.querySelector("header");
-      if (!header || header.querySelector("[data-notices-nav]")) return;
-      const button = el(
-        "button",
-        "inline-flex min-h-9 min-w-[140px] items-center justify-center gap-2 rounded-full border border-brand/20 bg-brand/5 px-5 py-1.5 text-sm font-semibold text-brand shadow-sm transition hover:bg-brand hover:text-white hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
-      );
-      button.type = "button";
-      button.dataset.noticesNav = "";
-      button.setAttribute("aria-label", "Jump to hospital notices");
-      button.append(
-        el("span", "", "🔔"),
-        el("span", "tracking-wide", "Notices")
-      );
-      button.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        scrollToPublicNotices();
-      });
-      header.insertBefore(button, header.children[1] || null);
-    });
-  }
-
   /**
    * Blue informational notices can be dismissed for the current tab only.
    * sessionStorage preserves the choice across view changes and reloads in
@@ -5946,21 +5934,31 @@
         actions.append(consultButton);
       }
 
-      // Demo rule: patients can cancel any of their own appointments.
-      // The confirmation dialog collects the reason before calling the API.
-      const cancelButton = actionButton(
-        "Cancel",
-        "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100",
-        "cancel-appointment",
-        appointment.appointmentId
-      );
-      const cancelWrap = el("span", "inline-flex", "");
-      cancelWrap.title =
-        appointment.status === "CANCELLED"
-          ? "This appointment is already cancelled"
-          : "Cancel this appointment";
-      cancelWrap.append(cancelButton);
-      actions.append(cancelWrap);
+      // BR-07: only an unpaid BOOKED visit may be cancelled, and only until
+      // three hours before the session. The backend remains authoritative.
+      if (patientCanCancel(appointment)) {
+        const cancelButton = actionButton(
+          "Cancel",
+          "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100",
+          "cancel-appointment",
+          appointment.appointmentId
+        );
+        const cancelWrap = el("span", "inline-flex", "");
+        cancelWrap.title =
+          "Cancel this unpaid appointment up to three hours before the session";
+        cancelWrap.append(cancelButton);
+        actions.append(cancelWrap);
+      } else if (appointment.status === "BOOKED") {
+        actions.append(
+          el(
+            "span",
+            "text-xs font-semibold text-mute",
+            appointment.paymentStatus === "PAID"
+              ? "Paid · contact hospital staff to cancel"
+              : "Cancellation closed · less than three hours before the session"
+          )
+        );
+      }
 
       // Cleared rows disappear only from this participant's history view.
       // Active appointments can never be cleared.
@@ -6494,8 +6492,8 @@
             ? "Booking " +
                 referenceOf(appointment.bookingReference) +
                 (appointment.doctorName ? " with " + doctorName(appointment) : "") +
-                ". Tell us why you are cancelling, then confirm or deny."
-            : "Tell us why you are cancelling, then confirm or deny.")
+                ". Unpaid bookings can be cancelled until three hours before the session, and cancelled visits stay in your history. Tell us why you are cancelling, then confirm or deny."
+            : "Unpaid bookings can be cancelled until three hours before the session, and cancelled visits stay in your history. Tell us why you are cancelling, then confirm or deny.")
       );
 
       const label = el(
@@ -6689,6 +6687,22 @@
   }
 
   async function cancelAppointment(appointmentId) {
+    // BR-07 guard for stale rows: the backend still makes the final decision.
+    const cached = [
+      ...(Array.isArray(state.activeAppointments) ? state.activeAppointments : []),
+      ...(Array.isArray(state.appointmentHistory) ? state.appointmentHistory : []),
+      ...(Array.isArray(state.appointments) ? state.appointments : []),
+    ].find((item) => item && String(item.appointmentId) === String(appointmentId));
+    if (cached && !patientCanCancel(cached)) {
+      setAppMessage(
+        cached.paymentStatus === "PAID"
+          ? "Paid appointments cannot be cancelled here. Please contact hospital staff."
+          : "Unpaid appointments can only be cancelled up to three hours before the session.",
+        "error"
+      );
+      return;
+    }
+
     const reason = await confirmAppointmentCancel(appointmentId);
     if (!reason) return;
 
@@ -13983,7 +13997,6 @@
     });
   }
   setupPublicScrollReveals();
-  ensureNoticesNav();
   hydrateDismissibleNotices();
   // ---------------------------------------------------------------
   // Boot
