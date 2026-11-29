@@ -119,7 +119,8 @@ test("doctor history defaults to 25 records per page", () => {
 });
 
 test("patient appointments use 20 records per page", () => {
-  assert.match(APP, /state\.appointmentsPage = options\.silent/);
+  assert.match(APP, /const hasRequestedPage =\s*options && Number\.isInteger\(options\.page\) && options\.page >= 0/);
+  assert.match(APP, /state\.appointmentsPage = Math\.min\(\s*Math\.max\(requestedPage, 0\),\s*totalPages - 1\s*\)/);
   assert.match(APP, /Math\.max\(1, Math\.ceil\(.*\/ 20\)\)/);
   assert.match(APP, /"Page " \+ \(page \+ 1\) \+ " of " \+ totalPages/);
 });

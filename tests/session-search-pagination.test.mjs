@@ -83,8 +83,10 @@ test("14. Stale response cannot replace newer search results", () => {
   assert.match(APP_SOURCE, /if \(requestToken !== sessionSearchState\.requestToken\) return;/);
 });
 
-test("15. Rapid filter changes are controlled", () => {
+test("15. Rapid filter changes are controlled by a 300ms debounce", () => {
   assert.match(APP_SOURCE, /sessionSearchState\.debounceTimer = setTimeout/);
+  assert.match(APP_SOURCE, /\}, 300\);/);
+  assert.doesNotMatch(APP_SOURCE, /debounceTimer = setTimeout[\s\S]{0,400}\}, 250\);/);
 });
 
 // ---------------------------------------------------------------------------
@@ -400,7 +402,7 @@ function createElement(tag, id = "") {
   return el;
 }
 
-function setupAppHarness(mcOverrides = {}) {
+function setupAppHarness(mcOverrides = {}, options = {}) {
   const byId = new Map();
   const bySelector = new Map();
   const docListeners = new Map();
@@ -436,6 +438,7 @@ function setupAppHarness(mcOverrides = {}) {
   const bookingMsg = registerSel("[data-booking-message]", "p");
   const bookingPay = registerSel("[data-booking-pay]", "button");
   const bookingGoto = registerSel("[data-booking-goto]", "button");
+  const searchFormEl = registerSel('form[aria-label="Search sessions"]', "form");
   registerSel("[data-session-list]", "div");
   registerSel("[data-session-status]", "p");
   registerSel("[data-session-heading]", "p");
@@ -443,7 +446,7 @@ function setupAppHarness(mcOverrides = {}) {
   const reasonInput = registerId("index-rs", "input");
   const bookingDateInput = registerId("booking-date", "input");
   const periodInput = registerId("index-bp", "select");
-  registerId("index-q", "input");
+  const indexQ = registerId("index-q", "input");
   registerId("index-sp", "select");
   registerId("index-dt", "input");
   registerId("index-ty", "select");
@@ -552,6 +555,7 @@ function setupAppHarness(mcOverrides = {}) {
     ["mc_tab_token", "test-token"],
     ["mc_tab_user", JSON.stringify({ id: "user-1", role: "CUSTOMER", email: "patient@test.lk" })],
   ]);
+  const timers = [];
 
   // Pin the clock outside the 11:00-13:00 clinic break so booking tests are
   // deterministic regardless of when the suite runs.
@@ -583,11 +587,20 @@ function setupAppHarness(mcOverrides = {}) {
     Promise,
     URL,
     URLSearchParams,
-    setTimeout: (fn) => {
-      if (typeof fn === "function") fn();
-      return 1;
+    setTimeout: (fn, ms) => {
+      if (!options.fakeTimers) {
+        if (typeof fn === "function") fn();
+        return 1;
+      }
+      const id = timers.length + 1;
+      timers.push({ id, ms: Number(ms) || 0, fn, cancelled: false });
+      return id;
     },
-    clearTimeout: () => {},
+    clearTimeout: (id) => {
+      if (!options.fakeTimers) return;
+      const timer = timers.find((entry) => entry.id === id);
+      if (timer) timer.cancelled = true;
+    },
     setInterval: () => 1,
     clearInterval: () => {},
     history: { scrollRestoration: "manual", replaceState: () => {} },
@@ -634,10 +647,13 @@ function setupAppHarness(mcOverrides = {}) {
     T: sandbox.__TEST__,
     MC,
     calls,
+    timers,
     sessionA,
     sessionB,
     docListeners,
     els: {
+      indexQ,
+      searchFormEl,
       bookingTitle,
       bookingMeta,
       bookingForm,
@@ -813,4 +829,26 @@ test("EXEC 11. Explicit clearBookingPanel clears selected session", () => {
   assert.equal(h.T.state.selectedSession, null);
   assert.equal(h.T.state.selectedSessionId, null);
   assert.equal(h.els.bookingForm.hidden, true);
+});
+
+test("DEBOUNCE 1. Typing waits 300ms and only searches the latest query", async () => {
+  const h = setupAppHarness({}, { fakeTimers: true });
+  const input = h.els.indexQ;
+
+  input.value = "cardiology";
+  await input.dispatchEvent({ type: "input", target: input });
+  input.value = "cardio";
+  await input.dispatchEvent({ type: "input", target: input });
+
+  const active = h.timers.filter(
+    (timer) => timer.ms === 300 && !timer.cancelled
+  );
+  assert.equal(active.length, 1, "only the latest 300ms timer survives");
+  assert.equal(h.calls.searchSessions.length, 0, "no API call before 300ms");
+
+  for (const timer of active) timer.fn();
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(h.calls.searchSessions.length, 1);
+  assert.equal(h.calls.searchSessions[0].q, "cardio");
 });

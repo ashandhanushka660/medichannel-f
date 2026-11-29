@@ -5469,10 +5469,13 @@
     const reloadState = state.appointmentsReload;
     const refreshActive = options.refreshActive !== false;
     const refreshHistory = options.refreshHistory !== false;
-    const requestedPage =
-      options && Number.isInteger(options.page) && options.page >= 0
-        ? options.page
-        : (state.appointmentHistoryPage && state.appointmentHistoryPage.page) || 0;
+    const hasRequestedPage =
+      options && Number.isInteger(options.page) && options.page >= 0;
+    const requestedPage = hasRequestedPage
+      ? options.page
+      : options.silent
+        ? Math.max(Number(state.appointmentsPage) || 0, 0)
+        : 0;
 
     if (reloadState.inFlight) {
       reloadState.silent = reloadState.pending
@@ -5481,7 +5484,7 @@
       reloadState.pending = true;
       reloadState.refreshActive = reloadState.refreshActive || refreshActive;
       reloadState.refreshHistory = reloadState.refreshHistory || refreshHistory;
-      if (Number.isInteger(options.page) && options.page >= 0) {
+      if (hasRequestedPage) {
         reloadState.page = options.page;
       }
       return;
@@ -5544,9 +5547,10 @@
       state.appointments = combined;
       state.appointmentsLoaded = true;
       const totalPages = Math.max(1, Math.ceil(combined.length / 20));
-      state.appointmentsPage = options.silent
-        ? Math.min(Math.max(Number(state.appointmentsPage) || 0, 0), totalPages - 1)
-        : 0;
+      state.appointmentsPage = Math.min(
+        Math.max(requestedPage, 0),
+        totalPages - 1
+      );
       renderAppointments(combined);
       renderAppointmentsPagination(combined.length);
 
@@ -5597,6 +5601,7 @@
       }
       if (tbody) tbody.replaceChildren();
       if (empty) empty.hidden = true;
+      state.appointmentsPage = 0;
       state.appointmentHistoryPage = defaultAppointmentsPage();
       renderAppointmentsPagination();
       hideQueue();
@@ -6765,7 +6770,43 @@
   let stompReady = null;
   let stompConnected = false;
   let connectionWaiters = [];
+  let stompLoadPromise = null;
   const subscriptions = new Map();
+
+  // STOMP is only needed once a signed-in user opens a live channel. Loading
+  // it on demand keeps the initial bundle smaller for guests and patients who
+  // never use realtime updates.
+  function loadStompLibrary() {
+    if (typeof StompJs !== "undefined") return Promise.resolve();
+    if (stompLoadPromise) return stompLoadPromise;
+
+    stompLoadPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector(
+        'script[src="/vendor/stomp.umd.min.js"]'
+      );
+      if (existing) {
+        existing.addEventListener("load", () => resolve());
+        existing.addEventListener("error", () => {
+          stompLoadPromise = null;
+          reject(new Error("The live update library did not load."));
+        });
+        return;
+      }
+
+      const script = document.createElement("script");
+      script.src = "/vendor/stomp.umd.min.js";
+      script.async = true;
+      script.addEventListener("load", () => resolve());
+      script.addEventListener("error", () => {
+        script.remove();
+        stompLoadPromise = null;
+        reject(new Error("The live update library did not load."));
+      });
+      document.head.appendChild(script);
+    });
+
+    return stompLoadPromise;
+  }
 
   function notifyConnected() {
     stompConnected = true;
@@ -6805,9 +6846,7 @@
         throw new Error("Live updates are not configured.");
       }
 
-      if (typeof StompJs === "undefined") {
-        throw new Error("The live update library did not load.");
-      }
+      await loadStompLibrary();
 
       const client = new StompJs.Client({
         brokerURL: config.websocketUrl,
@@ -13217,7 +13256,14 @@
     }
 
     if (event.target.closest("[data-booking-goto]")) {
+      event.preventDefault();
+      state.appointmentsPage = 0;
+      state.appointmentHistoryPage = defaultAppointmentsPage();
       nav("appointments");
+      // Hash changes normally call go(), but some embedded browsers delay or
+      // suppress them. Force the view once here; the activeView guard keeps
+      // the later hashchange from loading appointments twice.
+      if (activeView !== "appointments") go({ force: true });
       return;
     }
 
@@ -13479,7 +13525,7 @@
           sessionSearchState.debounceTimer = null;
           state.sessionsLoaded = false;
           void loadSessions({ page: 0, resetFallback: true });
-        }, 250);
+        }, 300);
       });
     }
   }
