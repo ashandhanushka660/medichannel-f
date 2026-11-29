@@ -8700,6 +8700,61 @@
       };
     }
 
+    const nextBtn = document.querySelector("[data-doctor-next-consult]");
+    if (nextBtn) {
+      nextBtn.hidden = !(
+        S &&
+        S.role === "DOCTOR" &&
+        appointment.status === "IN_CONSULTATION"
+      );
+      nextBtn.onclick = async () => {
+        try {
+          nextBtn.disabled = true;
+          const result = await MC.completeAndAdvance(
+            appointment.appointmentId
+          );
+          const completed = result.completed || appointment;
+
+          appointment.status = "COMPLETED";
+          state.doctor.selected = completed;
+          if (result.queue) state.doctor.queue = result.queue;
+
+          if (result.next) {
+            setAppMessage(
+              "Now serving #" + result.next.appointmentNumber + ".",
+              "success"
+            );
+            state.consult.requestedId = result.next.appointmentId;
+            state.consult.appointmentId = result.next.appointmentId;
+          } else if (result.paymentRequired) {
+            setAppMessage(
+              "The next patient has not paid yet — collect payment before starting.",
+              "error"
+            );
+            state.consult.requestedId = completed.appointmentId;
+            state.consult.appointmentId = completed.appointmentId;
+          } else {
+            setAppMessage(
+              "Consultation completed. Waiting for the next check-in.",
+              "success"
+            );
+            state.consult.requestedId = completed.appointmentId;
+            state.consult.appointmentId = completed.appointmentId;
+          }
+
+          await refreshConsultationRoom();
+          void loadDoctorHistory();
+        } catch (err) {
+          setAppMessage(
+            (err && err.message) || "Could not move to the next patient",
+            "error"
+          );
+        } finally {
+          nextBtn.disabled = false;
+        }
+      };
+    }
+
     const editNotesBtn = document.querySelector("[data-doctor-edit-notes]");
     if (editNotesBtn) {
       editNotesBtn.hidden = !(S && S.role === "DOCTOR");

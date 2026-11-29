@@ -72,6 +72,26 @@ test("both roles have a visible refresh button in the consultation view", () => 
   assert.doesNotMatch(APP, /chatActionButton\("Refresh consultation status"/);
 });
 
+test("doctors get a next-patient action in the consultation window", () => {
+  const consultIndex = HTML.indexOf('data-view="consult"');
+  const nextIndex = HTML.indexOf("data-doctor-next-consult");
+  assert.ok(consultIndex >= 0 && nextIndex > consultIndex);
+  assert.match(HTML, /data-doctor-next-consult[\s\S]{0,260}>Next patient</);
+  assert.match(APP, /querySelector\("\[data-doctor-next-consult\]"\)/);
+  assert.match(
+    APP,
+    /S\.role === "DOCTOR" &&\s*appointment\.status === "IN_CONSULTATION"/
+  );
+  assert.match(APP, /MC\.completeAndAdvance\(\s*appointment\.appointmentId\s*\)/);
+});
+
+test("the next patient is opened in the same consultation window", () => {
+  assert.match(APP, /state\.consult\.requestedId = result\.next\.appointmentId/);
+  assert.match(APP, /state\.consult\.appointmentId = result\.next\.appointmentId/);
+  assert.match(APP, /await refreshConsultationRoom\(\)/);
+  assert.match(APP, /result\.paymentRequired/);
+});
+
 test("doctors still get a start action beside the locked chat message", () => {
   assert.match(APP, /id = "consult-room-control"/);
   assert.match(APP, /chatActionButton\("Start consultation"/);
@@ -90,6 +110,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130a/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130a/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130b/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130b/);
 });
