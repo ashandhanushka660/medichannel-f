@@ -66,7 +66,7 @@ test("render applies authoritative roles then reveals the navigation", () => {
   assert.match(APP, /function hydrateDismissibleNotices\(\)/);
 });
 
-test("guest directory shows a large design-system teal permanent Welcome Guest banner above the hero", () => {
+test("guest directory shows a large teal permanent Welcome Guest banner with a green booking CTA", () => {
   const doctors = section("doctors");
   const banner = doctors.indexOf("Welcome Guest");
   const hero = doctors.indexOf('aria-labelledby="directory-heading"');
@@ -95,8 +95,9 @@ test("guest directory shows a large design-system teal permanent Welcome Guest b
   assert.match(welcomeCss, /font-size:clamp\(2\.25rem,5vw,3\.5rem\)/);
   assert.match(welcomeCss, /linear-gradient\(115deg,var\(--gwc-deep\)/);
   assert.match(welcomeCss, /--gwc-mid:#226583/);
-  assert.match(welcomeCss, /color:#226583/);
-  assert.doesNotMatch(welcomeCss, /#7f1d1d|#be123c|#e11d48|#9f1239/);
+  assert.match(welcomeCss, /\.mc-guest-welcome-cta\{[^}]*background:#16a34a;color:#fff/);
+  assert.match(welcomeCss, /\.mc-guest-welcome-cta:hover\{background:#15803d;color:#fff\}/);
+  assert.doesNotMatch(welcomeCss, /#7f1d1d|#be123c|#e11d48|#9f1239|color:#226583/);
 });
 
 test("staff accounts and doctor patient list carry their informational notices", () => {
