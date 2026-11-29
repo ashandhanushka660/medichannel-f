@@ -8380,9 +8380,15 @@
           const difference =
             (priority[a.status] ?? 9) - (priority[b.status] ?? 9);
           if (difference) return difference;
-          return String(b.sessionDate || "").localeCompare(
-            String(a.sessionDate || "")
+          const dateDifference = String(a.sessionDate || "").localeCompare(
+            String(b.sessionDate || "")
           );
+          if (dateDifference) return dateDifference;
+          const timeDifference = String(
+            a.startTime || a.sessionStartTime || ""
+          ).localeCompare(String(b.startTime || b.sessionStartTime || ""));
+          if (timeDifference) return timeDifference;
+          return (a.appointmentNumber || 0) - (b.appointmentNumber || 0);
         });
 
       state.consult.list = appointments;
@@ -8711,6 +8717,16 @@
 
     const nextBtn = document.querySelector("[data-doctor-next-consult]");
     if (nextBtn) {
+      const nextLabel = nextBtn.querySelector("[data-doctor-next-label]");
+      const nextSpinner = nextBtn.querySelector("[data-doctor-next-spinner]");
+      const setNextLoading = (loading) => {
+        if (nextLabel) {
+          nextLabel.textContent = loading ? "Moving…" : "Next patient";
+        }
+        if (nextSpinner) nextSpinner.hidden = !loading;
+        nextBtn.setAttribute("aria-busy", loading ? "true" : "false");
+      };
+
       // Keep the action in the doctor's consultation toolbar for the whole
       // session. Only its availability follows the live consultation state,
       // so a completed room never hides the control during a refresh.
@@ -8726,8 +8742,9 @@
         : "Available while this consultation is in progress";
       nextBtn.onclick = async () => {
         if (!canAdvance) return;
+        nextBtn.disabled = true;
+        setNextLoading(true);
         try {
-          nextBtn.disabled = true;
           const result = await MC.completeAndAdvance(
             appointment.appointmentId
           );
@@ -8768,6 +8785,7 @@
             "error"
           );
         } finally {
+          setNextLoading(false);
           nextBtn.disabled = !(
             S &&
             S.role === "DOCTOR" &&

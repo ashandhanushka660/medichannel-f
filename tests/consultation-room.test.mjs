@@ -59,6 +59,18 @@ test("the consultation picker opens active rooms before closed transcripts", () 
   assert.match(APP, /priority\[a\.status\] \?\? 9/);
 });
 
+test("consultation rooms keep ascending date and queue-number order", () => {
+  assert.match(
+    APP,
+    /String\(a\.sessionDate \|\| ""\)\.localeCompare\(\s*String\(b\.sessionDate \|\| ""\)\s*\)/
+  );
+  assert.match(
+    APP,
+    /a\.startTime \|\| a\.sessionStartTime \|\| ""/
+  );
+  assert.match(APP, /\(a\.appointmentNumber \|\| 0\) - \(b\.appointmentNumber \|\| 0\)/);
+});
+
 test("both roles have a visible refresh button in the consultation view", () => {
   const consultIndex = HTML.indexOf('data-view="consult"');
   const refreshIndex = HTML.indexOf("data-consult-refresh");
@@ -76,7 +88,14 @@ test("doctors get a next-patient action in the consultation window", () => {
   const consultIndex = HTML.indexOf('data-view="consult"');
   const nextIndex = HTML.indexOf("data-doctor-next-consult");
   assert.ok(consultIndex >= 0 && nextIndex > consultIndex);
-  assert.match(HTML, /data-doctor-next-consult[\s\S]{0,260}>Next patient</);
+  assert.match(
+    HTML,
+    /data-doctor-next-consult[\s\S]{0,320}data-doctor-next-label>Next patient<\/span>/
+  );
+  assert.match(
+    HTML,
+    /data-doctor-next-spinner[^>]*class="mc-spinner mc-spinner-light"[^>]*hidden/
+  );
   assert.match(APP, /querySelector\("\[data-doctor-next-consult\]"\)/);
   assert.match(APP, /nextBtn\.hidden = !\(S && S\.role === "DOCTOR"\)/);
   assert.match(APP, /nextBtn\.disabled = !canAdvance/);
@@ -92,6 +111,22 @@ test("the next-patient action stays in the doctor's toolbar after advancing", ()
   assert.match(APP, /state\.consult\.requestedId = result\.next\.appointmentId/);
   assert.match(APP, /state\.consult\.appointmentId = result\.next\.appointmentId/);
   assert.match(APP, /await refreshConsultationRoom\(\)/);
+});
+
+test("the next-patient action shows a loading wheel during the transition", () => {
+  assert.match(
+    APP,
+    /const nextSpinner = nextBtn\.querySelector\("\[data-doctor-next-spinner\]"\)/
+  );
+  assert.match(APP, /const setNextLoading = \(loading\) => \{/);
+  assert.match(APP, /if \(nextSpinner\) nextSpinner\.hidden = !loading/);
+  assert.match(
+    APP,
+    /nextBtn\.setAttribute\("aria-busy", loading \? "true" : "false"\)/
+  );
+  assert.match(APP, /nextBtn\.disabled = true;\s*setNextLoading\(true\);/);
+  assert.match(APP, /setNextLoading\(false\);\s*nextBtn\.disabled = !\(/);
+  assert.match(HTML, /\.mc-spinner-light\{/);
 });
 
 test("stale status events cannot overwrite the newly opened consultation room", () => {
@@ -125,6 +160,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130c/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130c/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130d/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130d/);
 });
