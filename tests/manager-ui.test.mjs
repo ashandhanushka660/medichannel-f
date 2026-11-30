@@ -401,7 +401,7 @@ test("escapeHtml neutralises markup from API values", () => {
 test("scheduled and active session rows use a larger highlighted queue strip", () => {
   assert.match(
     APP_SOURCE,
-    /function miniQueueStripHTML\(liveNumber, emphasis = false\)/
+    /function miniQueueStripHTML\(liveNumber, emphasis = false, maxNumber\)/
   );
   assert.match(APP_SOURCE, /miniQueueStripHTML\(live, true\)/);
   assert.match(APP_SOURCE, /bg-sky-50 border border-sky-200 shadow-sm/);

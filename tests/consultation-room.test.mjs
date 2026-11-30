@@ -188,6 +188,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130e/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130e/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130f/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130f/);
 });

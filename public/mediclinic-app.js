@@ -4499,7 +4499,7 @@
     const liveQueueNumber = hasNowServing ? nowServing : hasNextNumber ? nextNumber : null;
     if (liveQueueNumber && !["COMPLETED", "CANCELLED"].includes(session.status)) {
       const miniWrap = document.createElement("div");
-      miniWrap.innerHTML = miniQueueStripHTML(liveQueueNumber);
+      miniWrap.innerHTML = miniQueueStripHTML(liveQueueNumber, false, liveCapacity);
       if (miniWrap.firstChild) queueWrap.append(miniWrap.firstChild);
     }
 
@@ -5852,7 +5852,9 @@
         strip.dataset.appointmentQueueStrip = "";
         strip.dataset.queueStrip = "";
         strip.setAttribute("role", "img");
-        stripWrap.append(strip);
+        const numberBall = el("div", "flex items-center gap-2");
+        numberBall.dataset.appointmentNumberBall = "";
+        stripWrap.append(strip, numberBall);
         const queues = state.sessionQueues || {};
         const summary = appointment.sessionId
           ? queues[appointment.sessionId]
@@ -5865,7 +5867,17 @@
           Number.isFinite(summaryLive) && summaryLive > 0
             ? summaryLive
             : Number(appointment.appointmentNumber);
-        renderQueueStripInto(strip, appointment.appointmentNumber, live);
+        renderQueueStripInto(
+          strip,
+          appointment.appointmentNumber,
+          live,
+          summary ? summary.maxAppointments : null
+        );
+        renderPatientNumberBallInto(
+          numberBall,
+          appointment.appointmentNumber,
+          "Your number"
+        );
         card.append(stripWrap);
       }
 
@@ -6008,17 +6020,31 @@
   }
 
   /**
+   * The polling strip is deliberately neutral/red only. The patient's own
+   * number is rendered in a separate blue ball so the seven polling balls
+   * never contain blue.
+   *
    * The bundled vendor Tailwind CSS does not generate .bg-red-600 or
    * .bg-blue-500, so colour is applied with a dedicated !important class AND
    * an inline style. Inline styles win over the compiled utility sheet, and
    * the custom class protects against later stylesheet rewrites.
    */
-  function renderQueueStrip(card, patientNumber, liveNumber) {
-    const strip = card && card.querySelector("[data-queue-strip]");
-    renderQueueStripInto(strip, patientNumber, liveNumber);
+  function queueWindowBounds(live, maxNumber) {
+    const max = Number(maxNumber);
+    const hasMax = Number.isFinite(max) && max >= 7 ? Math.floor(max) : null;
+    let start = Math.max(1, live - 3);
+    if (hasMax) {
+      start = Math.min(start, Math.max(1, hasMax - 6));
+    }
+    return { start, end: start + 6 };
   }
 
-  function renderQueueStripInto(strip, patientNumber, liveNumber) {
+  function renderQueueStrip(card, patientNumber, liveNumber, maxNumber) {
+    const strip = card && card.querySelector("[data-queue-strip]");
+    renderQueueStripInto(strip, patientNumber, liveNumber, maxNumber);
+  }
+
+  function renderQueueStripInto(strip, patientNumber, liveNumber, maxNumber) {
     if (!strip) return;
 
     const patient = Number(patientNumber);
@@ -6029,8 +6055,7 @@
       return;
     }
 
-    const start = Math.max(1, live - 3);
-    const end = start + 6;
+    const bounds = queueWindowBounds(live, maxNumber);
 
     strip.setAttribute(
       "aria-label",
@@ -6042,19 +6067,14 @@
     );
     strip.replaceChildren();
 
-    for (let value = start; value <= end; value += 1) {
+    for (let value = bounds.start; value <= bounds.end; value += 1) {
       const isLive = value === live;
-      const isPatient = Number.isFinite(patient) && value === patient;
       const size = isLive
         ? "h-14 w-14 sm:h-16 sm:w-16 text-lg sm:text-xl font-bold"
-        : isPatient
-          ? "h-11 w-11 sm:h-12 sm:w-12 text-sm sm:text-base font-bold"
-          : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
+        : "h-9 w-9 sm:h-11 sm:w-11 text-xs sm:text-sm font-semibold";
       const tone = isLive
         ? "border-red-600 bg-red-600 text-white shadow-md mc-live-queue-circle"
-        : isPatient
-          ? "border-blue-500 bg-blue-500 text-white shadow-sm mc-patient-queue-circle"
-          : "border-line bg-white text-slate2";
+        : "border-line bg-white text-slate2";
 
       const circle = el(
         "span",
@@ -6066,29 +6086,56 @@
           "style",
           "background-color:#ff0000;border-color:#ff0000;color:#fff"
         );
-      } else if (isPatient) {
-        circle.setAttribute(
-          "style",
-          "background-color:#2563eb;border-color:#2563eb;color:#fff"
-        );
+        circle.dataset.liveQueueNumber = String(live);
       }
       circle.setAttribute("aria-hidden", "true");
-      if (isLive) circle.dataset.liveQueueNumber = String(live);
-      if (isPatient) circle.dataset.patientQueueNumber = String(patient);
       strip.append(circle);
     }
   }
 
-  function miniQueueStripHTML(liveNumber, emphasis = false) {
+  /**
+   * Separate medium-large blue ball for the individual patient number.
+   * This is intentionally outside the seven polling balls.
+   */
+  function renderPatientNumberBallInto(node, patientNumber, label) {
+    if (!node) return;
+
+    const number = Number(patientNumber);
+    node.replaceChildren();
+    if (!Number.isFinite(number) || number <= 0) {
+      node.removeAttribute("aria-label");
+      return;
+    }
+
+    const caption = label || "Your number";
+    const ball = el(
+      "span",
+      "inline-flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-full border-2 border-blue-500 bg-blue-500 text-sm sm:text-base font-bold text-white shadow-sm mc-patient-queue-circle",
+      String(number)
+    );
+    ball.setAttribute(
+      "style",
+      "background-color:#2563eb;border-color:#2563eb;color:#fff"
+    );
+    ball.setAttribute("aria-hidden", "true");
+    ball.dataset.patientNumberBall = String(number);
+
+    node.append(
+      ball,
+      el("span", "text-xs font-semibold text-slate2", caption + " #" + number)
+    );
+    node.setAttribute("aria-label", caption + " #" + number);
+  }
+
+  function miniQueueStripHTML(liveNumber, emphasis = false, maxNumber) {
     const live = Number(liveNumber);
     if (!Number.isFinite(live) || live <= 0) return "";
-    const start = Math.max(1, live - 3);
-    const end = start + 6;
+    const bounds = queueWindowBounds(live, maxNumber);
     const wrapper = emphasis
       ? "inline-flex flex-wrap items-center gap-2 mt-2 px-2 py-1.5 rounded-xl bg-sky-50 border border-sky-200 shadow-sm"
       : "inline-flex items-end gap-0.5 sm:gap-1 mt-1";
     let html = '<div class="' + wrapper + '" role="img" aria-label="Live queue ' + escapeHtml(String(live)) + '">';
-    for (let value = start; value <= end; value += 1) {
+    for (let value = bounds.start; value <= bounds.end; value += 1) {
       const isLive = value === live;
       const size = isLive
         ? (emphasis
@@ -6115,10 +6162,18 @@
   function updateAppointmentQueueStrips(liveNumber) {
     document.querySelectorAll("[data-appointment-queue-strip]").forEach((strip) => {
       const card = strip.closest("[data-motion-appointment]");
+      const sessionId = card && card.dataset.sessionId;
+      const cached = sessionId ? state.sessionQueues[sessionId] : null;
       renderQueueStripInto(
         strip,
         card ? card.dataset.appointmentNumber : null,
-        liveNumber
+        liveNumber,
+        cached ? cached.maxAppointments : null
+      );
+      renderPatientNumberBallInto(
+        card ? card.querySelector("[data-appointment-number-ball]") : null,
+        card ? card.dataset.appointmentNumber : null,
+        "Your number"
       );
     });
   }
@@ -6192,7 +6247,17 @@
           : "You are number " + number
       );
 
-      renderQueueStrip(card, number, liveNumber);
+      renderQueueStrip(
+        card,
+        number,
+        liveNumber,
+        summary ? summary.maxAppointments : null
+      );
+      renderPatientNumberBallInto(
+        card.querySelector("[data-patient-number-ball]"),
+        number,
+        "Your number"
+      );
 
       const allocation = appointmentSlot(current);
       const parts = [
@@ -6266,7 +6331,17 @@
             card.querySelector("[data-queue-headline]"),
             "Live queue #" + liveNumber
           );
-          renderQueueStrip(card, number, liveNumber);
+          renderQueueStrip(
+            card,
+            number,
+            liveNumber,
+            cached ? cached.maxAppointments : null
+          );
+          renderPatientNumberBallInto(
+            card.querySelector("[data-patient-number-ball]"),
+            number,
+            "Your number"
+          );
 
           const details = card.querySelector("[data-queue-details]");
           if (!details) return;
@@ -7279,6 +7354,7 @@
         );
         state.consult.requestedId = result.next.appointmentId;
         state.consult.appointmentId = result.next.appointmentId;
+        if (result.queue) renderDoctorStats(result.queue);
       } else if (result.paymentRequired) {
         setAppMessage(
           "The next patient has not paid yet — collect payment before starting.",
@@ -7286,6 +7362,7 @@
         );
         state.consult.requestedId = completed.appointmentId;
         state.consult.appointmentId = completed.appointmentId;
+        if (result.queue) renderDoctorStats(result.queue);
       } else {
         setAppMessage(
           "Consultation completed. Waiting for the next check-in.",
@@ -7293,6 +7370,7 @@
         );
         state.consult.requestedId = completed.appointmentId;
         state.consult.appointmentId = completed.appointmentId;
+        if (result.queue) renderDoctorStats(result.queue);
       }
 
       await refreshConsultationRoom();
@@ -7385,10 +7463,35 @@
       appointments.filter((item) => item.status === "ARRIVED").length
     );
 
-    const stripNode = document.querySelector("[data-doctor-live-queue-strip]");
-    if (stripNode) {
-      stripNode.innerHTML = miniQueueStripHTML(queue.nowServing);
+    renderDoctorQueueStrip(queue);
+  }
+
+  function renderDoctorQueueStrip(queue) {
+    const strip = document.querySelector("[data-doctor-live-queue-strip]");
+    const live = queue && queue.nowServing != null ? Number(queue.nowServing) : NaN;
+    const hasLive = Number.isFinite(live) && live > 0;
+
+    if (!hasLive) {
+      if (strip) strip.replaceChildren();
+      renderPatientNumberBallInto(
+        document.querySelector("[data-doctor-number-ball]"),
+        null,
+        "Consulting"
+      );
+      return;
     }
+
+    renderQueueStripInto(strip, null, live, queue.maxAppointments);
+
+    const active = findDoctorActiveConsultation();
+    const consultingNumber = active && active.appointmentNumber
+      ? active.appointmentNumber
+      : live;
+    renderPatientNumberBallInto(
+      document.querySelector("[data-doctor-number-ball]"),
+      consultingNumber,
+      "Consulting"
+    );
   }
 
   function renderDoctorRows(queue, session) {

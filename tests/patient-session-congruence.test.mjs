@@ -134,7 +134,8 @@ function makeSessionHarness(session, queue) {
     "MAX_PATIENTS_PER_SESSION",
     "MAX_PATIENTS_PER_DAY",
     "escapeHtml",
-    `${functionSource("miniQueueStripHTML")}
+    `${functionSource("queueWindowBounds")}
+ ${functionSource("miniQueueStripHTML")}
  ${functionSource("sessionWindow")}
  ${functionSource("sessionWindowLabel")}
  ${functionSource("sessionCapacityLabel")}
@@ -242,7 +243,7 @@ test("the booking confirmation keeps showing the allocated queue number", () => 
   );
   assert.match(
     HTML_SOURCE,
-    /<link rel="stylesheet" href="\/vendor\/mediclinic-tailwind\.css\?v=20261130e"/
+    /<link rel="stylesheet" href="\/vendor\/mediclinic-tailwind\.css\?v=20261130f"/
   );
 });
 
