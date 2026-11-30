@@ -7486,25 +7486,38 @@
 
     if (!hasLive) {
       if (strip) strip.replaceChildren();
-      renderPatientNumberBallInto(
-        document.querySelector("[data-doctor-number-ball]"),
-        null,
-        "Consulting"
-      );
+      renderConsultNumberBall(state.consult.appointment);
       return;
     }
 
     renderQueueStripInto(strip, null, live, queue.maxAppointments);
+    renderConsultNumberBall(state.consult.appointment);
+  }
 
-    const active = findDoctorActiveConsultation();
-    const consultingNumber = active && active.appointmentNumber
-      ? active.appointmentNumber
-      : live;
-    renderPatientNumberBallInto(
-      document.querySelector("[data-doctor-number-ball]"),
-      consultingNumber,
-      "Consulting"
-    );
+  /**
+   * The blue current-consultation ball belongs to the consultation window.
+   * Doctors see the active queue number; patients see their own number.
+   */
+  function renderConsultNumberBall(appointment) {
+    const wrap = document.querySelector("[data-consult-number]");
+    const ball = document.querySelector("[data-consult-number-ball]");
+    if (!wrap || !ball) return;
+
+    const active =
+      appointment && appointment.status === "IN_CONSULTATION" ? appointment : null;
+    const number = active ? Number(active.appointmentNumber) : NaN;
+
+    if (!S || !Number.isFinite(number) || number <= 0) {
+      wrap.hidden = true;
+      wrap.removeAttribute("aria-label");
+      renderPatientNumberBallInto(ball, null, "Consulting");
+      return;
+    }
+
+    const label = S.role === "DOCTOR" ? "Consulting" : "Your number";
+    renderPatientNumberBallInto(ball, number, label);
+    wrap.hidden = false;
+    wrap.setAttribute("aria-label", label + " #" + number);
   }
 
   function renderDoctorRows(queue, session) {
@@ -8620,6 +8633,7 @@
       empty.replaceChildren(loadingNode("Loading consultations…"));
     }
     if (layout) layout.hidden = true;
+    renderConsultNumberBall(null);
     renderDoctorNextButton();
 
     try {
@@ -8730,6 +8744,7 @@
         if (layout) layout.hidden = true;
         state.consult.appointmentId = null;
         state.consult.appointment = null;
+        renderConsultNumberBall(null);
         renderDoctorNextButton();
         return;
       }
@@ -8743,6 +8758,7 @@
       }
       state.consult.appointmentId = null;
       state.consult.appointment = null;
+      renderConsultNumberBall(null);
       renderDoctorNextButton();
       if (layout) layout.hidden = true;
       if (empty) {
@@ -9019,6 +9035,7 @@
       };
     }
 
+    renderConsultNumberBall(appointment);
     renderDoctorNextButton();
     renderConsultRoomControls(appointment);
   }

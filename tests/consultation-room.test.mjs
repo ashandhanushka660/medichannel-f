@@ -100,6 +100,27 @@ test("the doctor sidebar keeps space between the consultation label and live-cha
   );
 });
 
+test("the current consultation number lives in the consultation window", () => {
+  const doctorIndex = HTML.indexOf('data-view="doctor"');
+  const consultIndex = HTML.indexOf('data-view="consult"');
+  const managerIndex = HTML.indexOf('data-view="manager"');
+  const doctorSection = HTML.slice(doctorIndex, consultIndex);
+  const consultSection = HTML.slice(consultIndex, managerIndex);
+
+  assert.doesNotMatch(doctorSection, /data-doctor-number-ball/);
+  assert.match(
+    consultSection,
+    /data-consult-number hidden aria-live="polite"[\s\S]{0,350}data-consult-number-ball/
+  );
+  assert.match(APP, /function renderConsultNumberBall\(appointment\)/);
+  assert.match(
+    APP,
+    /const label = S\.role === "DOCTOR" \? "Consulting" : "Your number";/
+  );
+  assert.match(APP, /renderConsultNumberBall\(appointment\);/);
+  assert.match(APP, /renderConsultNumberBall\(state\.consult\.appointment\);/);
+});
+
 test("the next-patient action lives only in the doctor consultation window", () => {
   const doctorIndex = HTML.indexOf('data-view="doctor"');
   const consultIndex = HTML.indexOf('data-view="consult"');
@@ -212,6 +233,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130j/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130j/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130k/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130k/);
 });

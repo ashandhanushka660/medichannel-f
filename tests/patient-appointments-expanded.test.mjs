@@ -51,7 +51,7 @@ test("polling strips stay blue-free; individual number is a separate ball", () =
   assert.match(ballFn, /h-11 w-11 sm:h-12 sm:w-12/);
 
   assert.match(HTML, /data-patient-number-ball/);
-  assert.match(HTML, /data-doctor-number-ball/);
+  assert.match(HTML, /data-consult-number-ball/);
   assert.match(APP, /renderDoctorQueueStrip\(queue\)/);
 });
 
