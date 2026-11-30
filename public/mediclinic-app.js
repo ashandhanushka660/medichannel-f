@@ -4177,11 +4177,19 @@
         return false;
       }
 
-      if (
-        filters.consultationType &&
-        String(doctor.consultationType || "") !== filters.consultationType
-      ) {
-        return false;
+      if (filters.consultationType) {
+        const advertisedModes = Array.isArray(doctor.consultationTypes)
+          ? doctor.consultationTypes
+          : doctor.consultationType
+            ? [doctor.consultationType]
+            : [];
+        if (
+          !advertisedModes.some(
+            (mode) => String(mode) === filters.consultationType
+          )
+        ) {
+          return false;
+        }
       }
 
       return true;

@@ -169,7 +169,14 @@ test("the guest dashboard is a dedicated public view before the session dashboar
   assert.match(HTML_SOURCE, /<option value="ONLINE">Online<\/option>/);
   assert.match(HTML_SOURCE, /<option value="PHYSICAL">Physical<\/option>/);
   assert.match(APP_SOURCE, /consultationType: type \? type\.value : ""/);
-  assert.match(HTML_SOURCE, /<a href="#login" data-guest-only[^>]*>Log in to book<\/a>/);
+  assert.doesNotMatch(
+    HTML_SOURCE,
+    /<a href="#login" data-guest-only[^>]*>Log in to book<\/a>/
+  );
+  assert.match(
+    HTML_SOURCE,
+    /<a href="#register" data-guest-only[^>]*>Create an account<\/a>/
+  );
   assert.match(HTML_SOURCE, /<a href="#doctors"[^>]*>Hospital doctors<\/a>/);
   assert.match(
     APP_SOURCE,
@@ -252,6 +259,33 @@ test("consultation type filters the guest roster by online or physical attending
   harness.state.directory.filters.consultationType = "";
   harness.render();
   assert.equal(harness.list.children.length, 2);
+});
+
+test("consultation type filter matches every advertised upcoming mode", () => {
+  const harness = makeDirectoryHarness(null);
+  harness.state.directory.items = [
+    {
+      ...liveDoctor,
+      doctorId: "doctor-multi",
+      doctorName: "Dr. Both Modes",
+      firstName: "Both",
+      lastName: "Modes",
+      consultationType: null,
+      consultationTypes: ["PHYSICAL", "ONLINE"],
+      sessionId: null,
+      sessionStatus: null,
+    },
+  ];
+
+  harness.state.directory.filters.consultationType = "ONLINE";
+  harness.render();
+  assert.equal(harness.list.children.length, 1);
+  assert.ok(text(harness.list).includes("Dr. Both Modes"));
+
+  harness.state.directory.filters.consultationType = "PHYSICAL";
+  harness.render();
+  assert.equal(harness.list.children.length, 1);
+  assert.ok(text(harness.list).includes("Dr. Both Modes"));
 });
 
 test("unavailable doctors stay visible with no live session", () => {
