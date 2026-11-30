@@ -84,7 +84,7 @@ test("both roles have a visible refresh button in the consultation view", () => 
   assert.doesNotMatch(APP, /chatActionButton\("Refresh consultation status"/);
 });
 
-test("the next-patient action lives only in the doctor console", () => {
+test("the next-patient action lives only in the doctor consultation window", () => {
   const doctorIndex = HTML.indexOf('data-view="doctor"');
   const consultIndex = HTML.indexOf('data-view="consult"');
   const managerIndex = HTML.indexOf('data-view="manager"');
@@ -92,13 +92,13 @@ test("the next-patient action lives only in the doctor console", () => {
 
   assert.ok(doctorIndex >= 0);
   assert.ok(consultIndex > doctorIndex);
-  assert.ok(nextIndex > doctorIndex && nextIndex < consultIndex);
+  assert.ok(nextIndex > consultIndex);
+  assert.ok(managerIndex > nextIndex);
 
-  const consultSection = HTML.slice(
-    consultIndex,
-    managerIndex > consultIndex ? managerIndex : HTML.length
-  );
-  assert.doesNotMatch(consultSection, /data-doctor-next-consult/);
+  const doctorSection = HTML.slice(doctorIndex, consultIndex);
+  const consultSection = HTML.slice(consultIndex, managerIndex);
+  assert.doesNotMatch(doctorSection, /data-doctor-next-consult/);
+  assert.match(consultSection, /data-doctor-next-consult/);
 
   assert.match(HTML, /data-doctor-next-consult data-roles="DOCTOR"/);
   assert.match(
@@ -115,7 +115,7 @@ test("patients can neither see nor invoke the next-patient action", () => {
   assert.match(APP, /document\.querySelectorAll\("\[data-roles\]"\)\.forEach/);
   assert.match(
     APP,
-    /document\.querySelector\(\s*'\[data-view="doctor"\] \[data-doctor-next-consult\]'\s*\)/
+    /document\.querySelector\(\s*'\[data-view="consult"\] \[data-doctor-next-consult\]'\s*\)/
   );
   assert.match(APP, /if \(!S \|\| S\.role !== "DOCTOR"\) \{\s*nextBtn\.hidden = true;/);
   assert.match(APP, /if \(!nextBtn \|\| !S \|\| S\.role !== "DOCTOR"\) return;/);
@@ -129,12 +129,20 @@ test("patients can neither see nor invoke the next-patient action", () => {
   );
 });
 
-test("the doctor console re-enables next patient after advancing", () => {
+test("the consultation window re-enables next patient after advancing", () => {
   assert.match(APP, /function renderDoctorNextButton\(\)/);
   assert.match(APP, /async function completeAndAdvanceFromDoctor\(nextBtn\)/);
   assert.match(APP, /const active = findDoctorActiveConsultation\(\)/);
   assert.match(APP, /MC\.completeAndAdvance\(active\.appointmentId\)/);
   assert.match(APP, /renderDoctorNextButton\(\);/);
+  assert.match(
+    APP,
+    /function renderConsultHeader\(appointment\) \{[\s\S]{0,8000}renderDoctorNextButton\(\);/
+  );
+  assert.match(
+    APP,
+    /const displayed = state\.consult\.appointment;\s*if \(displayed && displayed\.status === "IN_CONSULTATION"\) \{\s*return displayed;\s*\}/
+  );
   assert.match(APP, /state\.consult\.requestedId = result\.next\.appointmentId/);
   assert.match(APP, /state\.consult\.appointmentId = result\.next\.appointmentId/);
   assert.match(APP, /await refreshConsultationRoom\(\)/);
@@ -188,6 +196,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130g/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130g/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130h/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130h/);
 });

@@ -7233,12 +7233,17 @@
   }
 
   /**
-   * The Next patient action belongs to the doctor console only. It is never
-   * rendered in the shared patient consultation window, and its click handler
-   * re-checks the session role before calling the advancing endpoint.
+   * The Next patient action belongs to the doctor consultation window only.
+   * It is never shown to patients, and its click handler re-checks the session
+   * role before calling the advancing endpoint.
    */
   function findDoctorActiveConsultation() {
     if (!S || S.role !== "DOCTOR") return null;
+
+    const displayed = state.consult.appointment;
+    if (displayed && displayed.status === "IN_CONSULTATION") {
+      return displayed;
+    }
 
     const candidates = [];
     const add = (item) => {
@@ -7295,7 +7300,7 @@
 
   function renderDoctorNextButton() {
     const nextBtn = document.querySelector(
-      '[data-view="doctor"] [data-doctor-next-consult]'
+      '[data-view="consult"] [data-doctor-next-consult]'
     );
     if (!nextBtn) return;
 
@@ -8615,6 +8620,7 @@
       empty.replaceChildren(loadingNode("Loading consultations…"));
     }
     if (layout) layout.hidden = true;
+    renderDoctorNextButton();
 
     try {
       let list = [];
@@ -8724,6 +8730,7 @@
         if (layout) layout.hidden = true;
         state.consult.appointmentId = null;
         state.consult.appointment = null;
+        renderDoctorNextButton();
         return;
       }
 
@@ -8734,6 +8741,9 @@
         handleSessionExpired();
         return;
       }
+      state.consult.appointmentId = null;
+      state.consult.appointment = null;
+      renderDoctorNextButton();
       if (layout) layout.hidden = true;
       if (empty) {
         empty.hidden = false;
@@ -9009,6 +9019,7 @@
       };
     }
 
+    renderDoctorNextButton();
     renderConsultRoomControls(appointment);
   }
 
