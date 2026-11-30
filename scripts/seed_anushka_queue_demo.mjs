@@ -7,6 +7,11 @@
  * be reused for every doctor. Every account is expected/created with the same
  * demo password. Tokens and passwords are never printed or written to disk.
  *
+ * The run is resumable: a doctor whose demo queue already holds all ten
+ * appointments is skipped, and a partial session is cancelled and rebuilt.
+ * Access tokens are refreshed automatically when the backend answers 401, so a
+ * long all-roster run no longer stops halfway through.
+ *
  * Set ADVANCE_ALL=true to call complete-and-advance nine times per doctor and
  * verify every queue reaches patient10.
  */
@@ -35,6 +40,13 @@ const SLOT_TEMPLATES = [
 ];
 const ACTIVE_STATUSES = new Set(["SCHEDULED", "OPEN", "IN_PROGRESS"]);
 
+// Access tokens live only in memory for the lifetime of the run.
+const tokenCache = new Map();
+
+function cacheKey(email) {
+  return String(email || "").toLowerCase();
+}
+
 function safeMessage(body) {
   if (body && typeof body === "object") {
     return String(
@@ -45,18 +57,38 @@ function safeMessage(body) {
 }
 
 async function api(path, options = {}) {
-  const headers = { "Content-Type": "application/json" };
-  if (options.token) {
-    headers.Authorization = `Bearer ${options.token}`;
+  const auth = options.auth || null;
+
+  const send = async () => {
+    const headers = { "Content-Type": "application/json" };
+    let token = options.token;
+    if (auth) {
+      token = await getToken(auth);
+    }
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+
+    const response = await fetch(`${BASE_URL}${path}`, {
+      method: options.method || "GET",
+      headers,
+      body:
+        options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+
+    const text = await response.text();
+    return { response, text };
+  };
+
+  let { response, text } = await send();
+
+  // A long roster run outlives the short-lived access token. Drop the cached
+  // token and retry the same request once with a fresh login.
+  if (auth && response.status === 401) {
+    tokenCache.delete(cacheKey(auth.email));
+    ({ response, text } = await send());
   }
 
-  const response = await fetch(`${BASE_URL}${path}`, {
-    method: options.method || "GET",
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-  });
-
-  const text = await response.text();
   let body = null;
   if (text) {
     try {
@@ -86,40 +118,54 @@ async function login(email, password) {
   if (!body || !body.accessToken) {
     throw new Error("Login failed for a demo account.");
   }
+  tokenCache.set(cacheKey(email), body.accessToken);
   return body.accessToken;
+}
+
+async function getToken(auth) {
+  const key = cacheKey(auth.email);
+  const cached = tokenCache.get(key);
+  if (cached) return cached;
+  return login(auth.email, auth.password);
 }
 
 function patientEmail(number) {
   return `patient${number}@medichannel.demo`;
 }
 
-async function ensurePatientAccount(number, adminToken) {
-  const email = patientEmail(number);
+function patientAuth(number) {
+  return { email: patientEmail(number), password: DEMO_PASSWORD };
+}
+
+async function ensurePatientAccount(number, adminAuth) {
+  const auth = patientAuth(number);
   try {
-    return await login(email, DEMO_PASSWORD);
+    await login(auth.email, auth.password);
+    return auth;
   } catch (error) {
     if (error.status !== 401 && error.status !== 404) throw error;
   }
 
   await api("/admin/users", {
     method: "POST",
-    token: adminToken,
+    auth: adminAuth,
     body: {
       role: "CUSTOMER",
-      email,
+      email: auth.email,
       password: DEMO_PASSWORD,
       confirmPassword: DEMO_PASSWORD,
       firstName: "Patient",
       lastName: String(number),
     },
   });
-  return login(email, DEMO_PASSWORD);
+  await login(auth.email, auth.password);
+  return auth;
 }
 
-async function ensurePatientProfile(number, token) {
+async function ensurePatientProfile(number, auth) {
   let existing = null;
   try {
-    existing = await api("/patients/me", { token });
+    existing = await api("/patients/me", { auth });
   } catch (error) {
     if (error.status !== 404) throw error;
   }
@@ -137,10 +183,10 @@ async function ensurePatientProfile(number, token) {
   // GET /patients/me returns the profile envelope without an `id` field.
   // Any successful GET means the profile row already exists, so update it.
   if (existing) {
-    await api("/patients/me", { method: "PUT", token, body: payload });
+    await api("/patients/me", { method: "PUT", auth, body: payload });
     return;
   }
-  await api("/patients/me", { method: "POST", token, body: payload });
+  await api("/patients/me", { method: "POST", auth, body: payload });
 }
 
 function addDays(isoDate, days) {
@@ -175,22 +221,23 @@ function matchesExactSession(session, slot) {
     session.startTime === slot.startTime &&
     session.endTime === slot.endTime &&
     session.consultationType === "ONLINE" &&
-    isActive(session)
+    isActive(session) &&
+    Number(session.maxAppointments) === MAX_APPOINTMENTS
   );
 }
 
-async function doctorSessions(doctorToken, date) {
+async function doctorSessions(doctorAuth, date) {
   const sessions = await api(
     `/doctor/sessions?date=${encodeURIComponent(date)}`,
-    { token: doctorToken }
+    { auth: doctorAuth }
   );
   return Array.isArray(sessions) ? sessions : [];
 }
 
-async function chooseSlot(doctorToken, slots, firstIndex) {
+async function chooseSlot(doctorAuth, slots, firstIndex) {
   for (let index = firstIndex; index < slots.length; index += 1) {
     const slot = slots[index];
-    const sessions = await doctorSessions(doctorToken, slot.date);
+    const sessions = await doctorSessions(doctorAuth, slot.date);
     const exact = sessions.filter((session) => matchesExactSession(session, slot));
     const blocking = sessions.filter(
       (session) =>
@@ -211,23 +258,60 @@ async function chooseSlot(doctorToken, slots, firstIndex) {
   throw new Error("No non-overlapping demo slot was available for a doctor.");
 }
 
-async function doctorTokenFor(user, adminToken) {
+/**
+ * Resume support. A doctor whose demo queue already holds every patient is
+ * skipped. Only a small window of candidate slots is inspected so an all-roster
+ * resume does not turn into hundreds of requests per doctor.
+ */
+async function findExistingDemoQueue(doctorAuth, slots, startIndex, windowSize = 3) {
+  const byDate = new Map();
+  const end = Math.min(slots.length, startIndex + windowSize);
+
+  for (let index = startIndex; index < end; index += 1) {
+    const slot = slots[index];
+    let sessions = byDate.get(slot.date);
+    if (!sessions) {
+      sessions = await doctorSessions(doctorAuth, slot.date);
+      byDate.set(slot.date, sessions);
+    }
+
+    const exact = sessions.find((session) => matchesExactSession(session, slot));
+    if (!exact) continue;
+
+    try {
+      const queue = await api(`/doctor/sessions/${exact.sessionId}/queue`, {
+        auth: doctorAuth,
+      });
+      const booked = Array.isArray(queue.appointments)
+        ? queue.appointments.length
+        : 0;
+      if (booked >= PATIENT_COUNT) {
+        return { index, session: exact, queue };
+      }
+    } catch {
+      // A queue that cannot be read is treated as incomplete and rebuilt.
+    }
+  }
+  return null;
+}
+
+async function doctorAuthFor(user, adminAuth) {
+  const auth = { email: user.email, password: DEMO_PASSWORD };
   try {
-    return await login(user.email, DEMO_PASSWORD);
+    await login(auth.email, auth.password);
+    return auth;
   } catch (error) {
     if (error.status !== 401 && error.status !== 403) throw error;
-    await api(
-      `/admin/users/${encodeURIComponent(user.userId)}/reset-password`,
-      {
-        method: "POST",
-        token: adminToken,
-        body: {
-          newPassword: DEMO_PASSWORD,
-          confirmPassword: DEMO_PASSWORD,
-        },
-      }
-    );
-    return login(user.email, DEMO_PASSWORD);
+    await api(`/admin/users/${encodeURIComponent(user.userId)}/reset-password`, {
+      method: "POST",
+      auth: adminAuth,
+      body: {
+        newPassword: DEMO_PASSWORD,
+        confirmPassword: DEMO_PASSWORD,
+      },
+    });
+    await login(auth.email, auth.password);
+    return auth;
   }
 }
 
@@ -241,10 +325,10 @@ function isPrimaryDoctor(doctor, user) {
   );
 }
 
-async function loadRoster(adminToken) {
+async function loadRoster(adminAuth) {
   const [doctors, users] = await Promise.all([
     api("/doctors"),
-    api("/admin/users?role=DOCTOR", { token: adminToken }),
+    api("/admin/users?role=DOCTOR", { auth: adminAuth }),
   ]);
 
   const usersByDoctorId = new Map();
@@ -279,13 +363,13 @@ async function createDedicatedSession(
   doctor,
   slot,
   staleSessions,
-  adminToken,
-  doctorToken
+  adminAuth,
+  doctorAuth
 ) {
   for (const stale of staleSessions) {
     await api(`/sessions/${stale.sessionId}/cancel`, {
       method: "PATCH",
-      token: adminToken,
+      auth: adminAuth,
       body: {
         reason: "Replaced by the all-roster 10-patient online queue demo.",
       },
@@ -295,7 +379,7 @@ async function createDedicatedSession(
     );
   }
 
-  const profile = await api("/doctor/profile", { token: doctorToken });
+  const profile = await api("/doctor/profile", { auth: doctorAuth });
   const feeLkr = Number(profile.consultationFee || 3500);
   if (!Number.isFinite(feeLkr) || feeLkr <= 0) {
     throw new Error(
@@ -305,7 +389,7 @@ async function createDedicatedSession(
 
   const created = await api("/sessions", {
     method: "POST",
-    token: adminToken,
+    auth: adminAuth,
     body: {
       doctorId: doctor.doctorId,
       roomId: null,
@@ -327,14 +411,14 @@ async function createDedicatedSession(
   return created.sessionId;
 }
 
-async function bookQueue(sessionId, slot, doctorToken, patientTokens) {
+async function bookQueue(sessionId, slot, doctorAuth, patientAuths) {
   const appointments = [];
 
   for (let number = 1; number <= PATIENT_COUNT; number += 1) {
-    const token = patientTokens.get(number);
+    const auth = patientAuths.get(number);
     const booked = await api("/appointments", {
       method: "POST",
-      token,
+      auth,
       body: {
         sessionId,
         reason: `Online demo consultation for patient ${number}.`,
@@ -350,17 +434,17 @@ async function bookQueue(sessionId, slot, doctorToken, patientTokens) {
 
     await api(`/doctor/appointments/${booked.appointmentId}/accept`, {
       method: "PATCH",
-      token: doctorToken,
+      auth: doctorAuth,
       body: {},
     });
     await api(`/appointments/${booked.appointmentId}/payments`, {
       method: "POST",
-      token,
+      auth,
       body: { method: "CARD" },
     });
     await api(`/appointments/${booked.appointmentId}/check-in`, {
       method: "PATCH",
-      token,
+      auth,
       body: {},
     });
 
@@ -377,11 +461,11 @@ async function bookQueue(sessionId, slot, doctorToken, patientTokens) {
   return appointments;
 }
 
-async function advanceQueue(appointments, doctorToken) {
+async function advanceQueue(appointments, doctorAuth) {
   let active = appointments[0];
   await api(`/doctor/appointments/${active.appointmentId}/start`, {
     method: "PATCH",
-    token: doctorToken,
+    auth: doctorAuth,
     body: {},
   });
   console.log(`Started consultation for #${active.number}.`);
@@ -389,7 +473,7 @@ async function advanceQueue(appointments, doctorToken) {
   for (let index = 1; index < appointments.length; index += 1) {
     const result = await api(
       `/doctor/appointments/${active.appointmentId}/complete-and-advance`,
-      { method: "PATCH", token: doctorToken, body: {} }
+      { method: "PATCH", auth: doctorAuth, body: {} }
     );
     if (!result.next || !result.next.appointmentNumber) {
       throw new Error(`Next patient was not started after #${active.number}.`);
@@ -407,11 +491,11 @@ async function advanceQueue(appointments, doctorToken) {
   }
 }
 
-async function seedDoctor(doctor, user, slots, firstIndex, adminToken, patientTokens) {
+async function seedDoctor(doctor, user, slots, firstIndex, adminAuth, patientAuths) {
   const label = doctor.doctorName ||
     `Dr. ${doctor.firstName || ""} ${doctor.lastName || ""}`.trim();
-  const doctorToken = await doctorTokenFor(user, adminToken);
-  const { slot, index, exact } = await chooseSlot(doctorToken, slots, firstIndex);
+  const doctorAuth = await doctorAuthFor(user, adminAuth);
+  const { slot, index, exact } = await chooseSlot(doctorAuth, slots, firstIndex);
 
   if (index !== firstIndex) {
     console.log(
@@ -423,19 +507,19 @@ async function seedDoctor(doctor, user, slots, firstIndex, adminToken, patientTo
     { ...doctor, doctorName: label },
     slot,
     exact,
-    adminToken,
-    doctorToken
+    adminAuth,
+    doctorAuth
   );
   const appointments = await bookQueue(
     sessionId,
     slot,
-    doctorToken,
-    patientTokens
+    doctorAuth,
+    patientAuths
   );
 
   await api(`/sessions/${sessionId}/start`, {
     method: "PATCH",
-    token: doctorToken,
+    auth: doctorAuth,
     body: {},
   });
 
@@ -443,16 +527,16 @@ async function seedDoctor(doctor, user, slots, firstIndex, adminToken, patientTo
     const first = appointments[0];
     await api(`/doctor/appointments/${first.appointmentId}/start`, {
       method: "PATCH",
-      token: doctorToken,
+      auth: doctorAuth,
       body: {},
     });
     console.log(`${label}: started consultation for #${first.number}.`);
   } else {
-    await advanceQueue(appointments, doctorToken);
+    await advanceQueue(appointments, doctorAuth);
   }
 
   const queue = await api(`/doctor/sessions/${sessionId}/queue`, {
-    token: doctorToken,
+    auth: doctorAuth,
   });
   console.log(
     `${label}: now serving #${queue.nowServing ?? "-"}, next #${queue.nextNumber ?? "-"}, status ${queue.status}.`
@@ -465,18 +549,18 @@ async function main() {
     "Seeding all-roster online queue demos (no tokens or passwords are logged)..."
   );
 
-  const adminToken = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
-  const patientTokens = new Map();
+  const adminAuth = { email: ADMIN_EMAIL, password: ADMIN_PASSWORD };
+  await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+
+  const patientAuths = new Map();
   for (let number = 1; number <= PATIENT_COUNT; number += 1) {
-    patientTokens.set(
-      number,
-      await ensurePatientAccount(number, adminToken)
-    );
-    await ensurePatientProfile(number, patientTokens.get(number));
+    const auth = await ensurePatientAccount(number, adminAuth);
+    patientAuths.set(number, auth);
+    await ensurePatientProfile(number, auth);
   }
   console.log(`Verified patient1..patient${PATIENT_COUNT} accounts and profiles.`);
 
-  const roster = await loadRoster(adminToken);
+  const roster = await loadRoster(adminAuth);
   const slots = buildCandidateSlots(
     SESSION_START_DATE,
     Math.max(CANDIDATE_SLOT_COUNT, roster.length + 1)
@@ -486,18 +570,40 @@ async function main() {
   );
 
   let nextSlotIndex = 0;
+  let skipped = 0;
   for (const entry of roster) {
+    const doctorAuth = await doctorAuthFor(entry.user, adminAuth);
+    const existing = await findExistingDemoQueue(
+      doctorAuth,
+      slots,
+      nextSlotIndex
+    );
+
+    if (existing) {
+      const label =
+        entry.doctor.doctorName ||
+        `Dr. ${entry.doctor.firstName || ""} ${entry.doctor.lastName || ""}`.trim();
+      console.log(
+        `${label}: already seeded (${existing.queue.appointments.length} appointments, status ${existing.queue.status}), skipping.`
+      );
+      nextSlotIndex = existing.index + 1;
+      skipped += 1;
+      continue;
+    }
+
     nextSlotIndex = await seedDoctor(
       entry.doctor,
       entry.user,
       slots,
       nextSlotIndex,
-      adminToken,
-      patientTokens
+      adminAuth,
+      patientAuths
     );
   }
 
-  console.log(`Completed ${roster.length} doctor queues.`);
+  console.log(
+    `Completed ${roster.length} doctor queues (${skipped} already seeded).`
+  );
 }
 
 main().catch((error) => {
