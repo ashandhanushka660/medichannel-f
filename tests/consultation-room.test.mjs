@@ -91,6 +91,11 @@ test("the doctor sidebar keeps space between the consultation label and live-cha
 
   assert.match(
     doctorSection,
+    /lg:grid lg:grid-cols-\[280px_1fr\] lg:min-h-\[calc\(100vh-60px\)\]/
+  );
+  assert.doesNotMatch(doctorSection, /lg:grid-cols-\[240px_1fr\]/);
+  assert.match(
+    doctorSection,
     /<a href="#consult" class="sa flex items-center justify-between gap-3 font-semibold text-brand hover:bg-snow"><span class="shrink-0">Consultation window<\/span><span class="inline-block shrink-0 px-1\.5 py-0\.5 rounded text-\[10px\] font-bold bg-peach text-white">Live Chat<\/span><\/a>/
   );
 });
@@ -207,6 +212,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130i/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130i/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130j/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130j/);
 });
