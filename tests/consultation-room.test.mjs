@@ -108,9 +108,10 @@ test("the current consultation number lives in the consultation window", () => {
   const consultSection = HTML.slice(consultIndex, managerIndex);
 
   assert.doesNotMatch(doctorSection, /data-doctor-number-ball/);
+  assert.doesNotMatch(doctorSection, /data-doctor-live-queue-strip/);
   assert.match(
     consultSection,
-    /data-consult-number hidden aria-live="polite"[\s\S]{0,350}data-consult-number-ball/
+    /data-consult-number hidden aria-live="polite"[\s\S]{0,500}data-consult-number-ball[\s\S]{0,300}data-consult-queue-strip/
   );
   assert.match(APP, /function renderConsultNumberBall\(appointment\)/);
   assert.match(
@@ -233,6 +234,6 @@ test("booked and closed rooms never send unauthorised chat subscriptions", () =>
 });
 
 test("browser cache is busted after asset changes", () => {
-  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130k/);
-  assert.match(HTML, /mediclinic-api\.js\?v=20261130k/);
+  assert.match(HTML, /mediclinic-app(?:\.min)?\.js\?v=20261130l/);
+  assert.match(HTML, /mediclinic-api\.js\?v=20261130l/);
 });

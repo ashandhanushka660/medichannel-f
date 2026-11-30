@@ -52,7 +52,8 @@ test("polling strips stay blue-free; individual number is a separate ball", () =
 
   assert.match(HTML, /data-patient-number-ball/);
   assert.match(HTML, /data-consult-number-ball/);
-  assert.match(APP, /renderDoctorQueueStrip\(queue\)/);
+  assert.match(HTML, /data-consult-queue-strip/);
+  assert.match(APP, /function renderConsultQueueStrip\(appointment, liveOverride\)/);
 });
 
 test("queue windows always have seven balls and clamp to the session maximum", () => {
@@ -114,27 +115,24 @@ test("appointments render expanded full-detail cards", () => {
   assert.match(fn, /renderAppointmentsPagination\(allItems\.length\)/);
 });
 
-test("only active appointment records show a live queue strip", () => {
+test("appointment records keep the personal ball after the polling strip moves", () => {
   const start = APP.indexOf("function renderAppointments(list) {");
   const end = APP.indexOf("function actionButton(label, tone, name, id) {", start);
   const fn = APP.slice(start, end);
-  assert.match(fn, /if \(isActiveAppointment\(appointment\)\) \{/);
-  assert.match(fn, /strip\.dataset\.appointmentQueueStrip = "";/);
-  assert.match(fn, /strip\.dataset\.queueStrip = "";/);
-  assert.match(fn, /renderQueueStripInto\(\s*strip,\s*appointment\.appointmentNumber,\s*live,/);
-  assert.match(fn, /renderPatientNumberBallInto\(\s*numberBall,/);
-  const guard = fn.indexOf("if (isActiveAppointment(appointment)) {");
-  const strip = fn.indexOf("strip.dataset.appointmentQueueStrip");
-  assert.ok(guard >= 0 && strip > guard, "queue strip must be inside the active guard");
+  assert.doesNotMatch(fn, /appointmentQueueStrip/);
+  assert.doesNotMatch(fn, /renderQueueStripInto\(/);
+  assert.doesNotMatch(HTML, /data-appointment-queue-strip/);
+  assert.match(fn, /numberBall\.dataset\.appointmentNumberBall = "";/);
+  assert.match(fn, /renderPatientNumberBallInto\(/);
 });
 
-test("poll and WS updates refresh per-record queue strips", () => {
+test("poll and WS updates refresh the consultation queue strip", () => {
   assert.match(
     APP,
     /state\.sessionQueues\[current\.sessionId\] = \{\s*nowServing: summary\.nowServing,/
   );
   assert.match(APP, /cached\.nowServing = liveNumber;/);
-  assert.equal((APP.match(/updateAppointmentQueueStrips\(liveNumber\);/g) || []).length, 2);
+  assert.equal((APP.match(/renderConsultQueueStrip\(null, liveNumber\);/g) || []).length, 2);
 });
 
 test("informational notices are dismissible for the tab session only", () => {

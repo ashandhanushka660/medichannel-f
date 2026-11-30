@@ -5846,47 +5846,22 @@
       details.forEach((node) => detailGrid.append(node));
       card.append(detailGrid);
 
-      // Active visits get a live queue strip driven by the same cached poll/WS
-      // summary used by the top queue card. Past records stay compact.
+      // Only the polling strip moved to the consultation window. The separate
+      // blue personal-number ball stays on each active appointment record.
       if (isActiveAppointment(appointment)) {
-        const stripWrap = el(
+        const numberWrap = el(
           "div",
-          "rounded-lg border border-line bg-snow/60 p-3 grid gap-1"
+          "rounded-lg border border-line bg-snow/60 p-3"
         );
-        stripWrap.append(
-          el("p", "text-xs font-semibold uppercase tracking-wide text-mute", "Live queue")
-        );
-        const strip = el("div", "flex flex-wrap items-end gap-1 sm:gap-1.5");
-        strip.dataset.appointmentQueueStrip = "";
-        strip.dataset.queueStrip = "";
-        strip.setAttribute("role", "img");
         const numberBall = el("div", "flex items-center gap-2");
         numberBall.dataset.appointmentNumberBall = "";
-        stripWrap.append(strip, numberBall);
-        const queues = state.sessionQueues || {};
-        const summary = appointment.sessionId
-          ? queues[appointment.sessionId]
-          : null;
-        const summaryLive =
-          summary && summary.nowServing != null
-            ? Number(summary.nowServing)
-            : NaN;
-        const live =
-          Number.isFinite(summaryLive) && summaryLive > 0
-            ? summaryLive
-            : Number(appointment.appointmentNumber);
-        renderQueueStripInto(
-          strip,
-          appointment.appointmentNumber,
-          live,
-          summary ? summary.maxAppointments : null
-        );
         renderPatientNumberBallInto(
           numberBall,
           appointment.appointmentNumber,
           "Your number"
         );
-        card.append(stripWrap);
+        numberWrap.append(numberBall);
+        card.append(numberWrap);
       }
 
       const actions = el("div", "flex flex-wrap items-center gap-2 pt-1");
@@ -6166,24 +6141,42 @@
     return html;
   }
 
-  /** Refresh the per-record live queue strips used by My Appointments. */
-  function updateAppointmentQueueStrips(liveNumber) {
-    document.querySelectorAll("[data-appointment-queue-strip]").forEach((strip) => {
-      const card = strip.closest("[data-motion-appointment]");
-      const sessionId = card && card.dataset.sessionId;
-      const cached = sessionId ? state.sessionQueues[sessionId] : null;
-      renderQueueStripInto(
-        strip,
-        card ? card.dataset.appointmentNumber : null,
-        liveNumber,
-        cached ? cached.maxAppointments : null
-      );
-      renderPatientNumberBallInto(
-        card ? card.querySelector("[data-appointment-number-ball]") : null,
-        card ? card.dataset.appointmentNumber : null,
-        "Your number"
-      );
-    });
+  /**
+   * The live polling strip belongs to the consultation window. Patient polls
+   * and doctor queue refreshes feed the same cached session summary into it.
+   */
+  function renderConsultQueueStrip(appointment, liveOverride) {
+    const strip = document.querySelector("[data-consult-queue-strip]");
+    if (!strip) return;
+
+    const current =
+      appointment && appointment.status === "IN_CONSULTATION"
+        ? appointment
+        : state.consult.appointment;
+    if (!current || current.status !== "IN_CONSULTATION") {
+      strip.replaceChildren();
+      strip.removeAttribute("aria-label");
+      return;
+    }
+
+    const cached = current.sessionId
+      ? state.sessionQueues[current.sessionId]
+      : null;
+    const cachedLive =
+      cached && cached.nowServing != null ? Number(cached.nowServing) : NaN;
+    const override = Number(liveOverride);
+    const live = Number.isFinite(override) && override > 0
+      ? override
+      : Number.isFinite(cachedLive) && cachedLive > 0
+        ? cachedLive
+        : Number(current.appointmentNumber);
+
+    renderQueueStripInto(
+      strip,
+      current.appointmentNumber,
+      live,
+      cached ? cached.maxAppointments : null
+    );
   }
 
   async function refreshPatientQueue(knownList) {
@@ -6244,7 +6237,7 @@
         status: summary.status,
       };
     }
-    updateAppointmentQueueStrips(liveNumber);
+    renderConsultQueueStrip(null, liveNumber);
 
     document.querySelectorAll("[data-patient-queue-card]").forEach((card) => {
       const wasHidden = card.hidden;
@@ -6332,7 +6325,7 @@
           if (payload.nextNumber != null) cached.nextNumber = payload.nextNumber;
           state.sessionQueues[current.sessionId] = cached;
         }
-        updateAppointmentQueueStrips(liveNumber);
+        renderConsultQueueStrip(null, liveNumber);
 
         document.querySelectorAll("[data-patient-queue-card]").forEach((card) => {
           setMotionText(
@@ -7184,6 +7177,13 @@
       const queue = await MC.doctorQueue(sessionId);
       state.doctor.queue = queue;
       state.doctor.sessionId = sessionId;
+      state.sessionQueues[sessionId] = {
+        nowServing: queue.nowServing,
+        nextNumber: queue.nextNumber,
+        remainingAppointments: queue.remainingAppointments,
+        maxAppointments: queue.maxAppointments,
+        status: queue.status,
+      };
 
       const selects = [$("doctor-session-select"), $("doctor-queue-session-select")].filter(Boolean);
       selects.forEach((sel) => {
@@ -7476,21 +7476,6 @@
       appointments.filter((item) => item.status === "ARRIVED").length
     );
 
-    renderDoctorQueueStrip(queue);
-  }
-
-  function renderDoctorQueueStrip(queue) {
-    const strip = document.querySelector("[data-doctor-live-queue-strip]");
-    const live = queue && queue.nowServing != null ? Number(queue.nowServing) : NaN;
-    const hasLive = Number.isFinite(live) && live > 0;
-
-    if (!hasLive) {
-      if (strip) strip.replaceChildren();
-      renderConsultNumberBall(state.consult.appointment);
-      return;
-    }
-
-    renderQueueStripInto(strip, null, live, queue.maxAppointments);
     renderConsultNumberBall(state.consult.appointment);
   }
 
@@ -7506,6 +7491,7 @@
     const active =
       appointment && appointment.status === "IN_CONSULTATION" ? appointment : null;
     const number = active ? Number(active.appointmentNumber) : NaN;
+    renderConsultQueueStrip(appointment);
 
     if (!S || !Number.isFinite(number) || number <= 0) {
       wrap.hidden = true;
